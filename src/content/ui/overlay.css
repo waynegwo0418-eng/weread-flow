@@ -360,14 +360,20 @@
   overflow-y: auto;
   overflow-x: hidden;
   padding: 40px 28px max(150px, 42vh);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.24) transparent;
 }
 
 .wf-scroll-area::-webkit-scrollbar {
   width: 6px;
 }
 
+.wf-scroll-area::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 .wf-scroll-area::-webkit-scrollbar-thumb {
-  background: rgba(128, 128, 128, 0.22);
+  background: rgba(128, 128, 128, 0.24);
   border-radius: 999px;
 }
 
@@ -1135,6 +1141,25 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.28) transparent;
+}
+
+.wf-drawer::-webkit-scrollbar {
+  width: 6px;
+}
+
+.wf-drawer::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.wf-drawer::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.28);
+  border-radius: 999px;
+}
+
+.wf-drawer::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.45);
 }
 
 .wf-drawer-backdrop.left .wf-drawer {
@@ -1333,6 +1358,11 @@
   color: inherit;
   font-size: 13px;
   cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.wf-catalog-item:hover {
+  background: var(--wf-accent-soft) !important;
 }
 
 .wf-empty-box {

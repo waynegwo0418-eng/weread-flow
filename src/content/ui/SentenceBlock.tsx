@@ -332,22 +332,29 @@ function SentenceBlockInner({
         if (target?.closest('button, aside, .wf-explain-inline, .wf-glossary-card')) return;
         if (!onToggleQuote) return;
         e.preventDefault();
+        const rootNode = (e.currentTarget as HTMLElement).getRootNode() as ShadowRoot | Document;
+        if (typeof (rootNode as ShadowRoot & { getSelection?: () => Selection | null }).getSelection === 'function') {
+          (rootNode as ShadowRoot & { getSelection: () => Selection | null }).getSelection()?.removeAllRanges();
+        }
         window.getSelection()?.removeAllRanges();
         onToggleQuote(index);
       }}
     >
       {/* 0.2 秒古书朱砂圈点金句印记 */}
-      {isQuoteSaved && (
+      {isQuoteSaved ? (
         <button
+          key="quote-seal"
+          type="button"
           class="wf-quote-seal"
           title="已圈点收藏为金句（点击或按 S 取消）"
           aria-label="已收藏金句"
+          onMouseDown={(e) => e.preventDefault()}
           onClick={(e) => {
             e.stopPropagation();
             onToggleQuote?.(index);
           }}
         />
-      )}
+      ) : null}
 
       <span>
         {renderCleanSentenceSpans(
@@ -379,11 +386,13 @@ function SentenceBlockInner({
       )}
 
       <span class="wf-sentence-actions">
-        {onToggleQuote && (
+        {onToggleQuote ? (
           <button
+            type="button"
             class={`wf-quote-trigger ${isQuoteSaved ? 'saved' : ''}`}
             style={{ color: isQuoteSaved ? 'var(--wf-quote-seal)' : theme.muted }}
             title={isQuoteSaved ? '已圈点收藏金句（点此或按 S 取消）' : '圈点收藏本句金句（快捷键 S 或双击本句）'}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => {
               e.stopPropagation();
               onToggleQuote(index);
@@ -391,7 +400,7 @@ function SentenceBlockInner({
           >
             <span class="wf-quote-dot-icon" />
           </button>
-        )}
+        ) : null}
 
         {enableOnDemandExplain && (
           <button

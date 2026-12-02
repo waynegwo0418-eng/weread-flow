@@ -204,7 +204,7 @@ function PopupApp() {
         <div><strong>← / →</strong>：翻页或切章 · <strong>Esc</strong>：退出卷帘 / 全屏 / 原版</div>
       </div>
 
-      {notice && <div style={{ fontSize: '11px', color: '#A33C29' }}>{notice}</div>}
+      {notice ? <div key="popup-notice" style={{ fontSize: '11px', color: '#A33C29' }}>{notice}</div> : null}
     </div>
   );
 }

@@ -127,7 +127,7 @@ export function ReaderOverlay({
   const [zenPeekTop, setZenPeekTop] = useState(false);
   const [zenPeekBottom, setZenPeekBottom] = useState(false);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<string | null>(null);
 
   // v4.0 AI 伴读点评本状态（方案 1 书边眉批 + 方案 2 15 秒导读地图 + 方案 3 人物/概念词典）
   const [companionData, setCompanionData] = useState<ChapterCompanionData | null>(null);
@@ -170,9 +170,9 @@ export function ReaderOverlay({
   };
 
   const showExplainToast = (msg: string, duration = 2900) => {
-    setToast(msg);
+    setToast(msg || null);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(''), duration);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), duration);
   };
 
   const applySettings = (next: UserSettings, explainToast?: string) => {
@@ -235,6 +235,7 @@ export function ReaderOverlay({
   const toggleQuoteAtIndex = async (sentenceIdx: number) => {
     const target = sentences[sentenceIdx];
     if (!target || target.type !== 'sentence' || !target.text.trim()) return;
+    setSelectionMenu(null);
     const res = await toggleBookQuote({
       bookId: quoteBookId,
       chapterKey: chapter.chapterKey,
@@ -1184,31 +1185,33 @@ export function ReaderOverlay({
       }}
     >
       {/* 自定义纸纹背景图 + 清晰度护航薄纱 */}
-      {usingCustomBg && customBg?.dataUrl && (
-        <>
-          <div
-            class="wf-custom-bg-layer"
-            style={{ backgroundImage: `url("${customBg.dataUrl}")` }}
-            aria-hidden="true"
-          />
-          <div
-            class="wf-custom-bg-veil"
-            style={{
-              backgroundColor: theme.isDark
-                ? 'rgba(24, 25, 28, 0.72)'
-                : 'rgba(252, 249, 242, 0.68)',
-            }}
-            aria-hidden="true"
-          />
-        </>
-      )}
+      {usingCustomBg && customBg?.dataUrl ? (
+        <div
+          key="wf-custom-bg-layer"
+          class="wf-custom-bg-layer"
+          style={{ backgroundImage: `url("${customBg.dataUrl}")` }}
+          aria-hidden="true"
+        />
+      ) : null}
+      {usingCustomBg && customBg?.dataUrl ? (
+        <div
+          key="wf-custom-bg-veil"
+          class="wf-custom-bg-veil"
+          style={{
+            backgroundColor: theme.isDark
+              ? 'rgba(24, 25, 28, 0.72)'
+              : 'rgba(252, 249, 242, 0.68)',
+          }}
+          aria-hidden="true"
+        />
+      ) : null}
 
       {/* 电子纸与台灯光学调光覆盖帘（GPU 合成，绝不阻塞点击） */}
-      {opticalVeilStyle && (
-        <div class="wf-optical-veil" style={opticalVeilStyle} aria-hidden="true" />
-      )}
+      {opticalVeilStyle ? (
+        <div key="wf-optical-veil" class="wf-optical-veil" style={opticalVeilStyle} aria-hidden="true" />
+      ) : null}
       {/* 极细 2px 去焦虑顶线 */}
-      <div class="wf-progress-track">
+      <div key="wf-progress" class="wf-progress-track">
         <div
           class="wf-progress-fill"
           style={{ width: `${progressRatio}%`, backgroundColor: theme.accent }}
@@ -1217,6 +1220,7 @@ export function ReaderOverlay({
 
       {/* 清爽极简顶栏 */}
       <header
+        key="wf-header"
         class={`wf-header ${chromeDimmed ? 'wf-chrome-dimmed' : ''}`}
         style={{ backgroundColor: theme.chrome, borderColor: theme.border }}
       >
@@ -1358,9 +1362,10 @@ export function ReaderOverlay({
         </div>
       </header>
 
-      {/* 清晰操作说明提示条 */}
-      {toast && (
+      {/* 清晰操作说明提示条（使用显式 key + null，彻底杜绝 Preact 回收滚动容器导致回顶） */}
+      {toast ? (
         <div
+          key="wf-toast"
           class="wf-toast-explain"
           style={{
             backgroundColor: theme.surface,
@@ -1370,11 +1375,12 @@ export function ReaderOverlay({
         >
           {toast}
         </div>
-      )}
+      ) : null}
 
       {/* 划词浮窗 */}
-      {selectionMenu && (
+      {selectionMenu ? (
         <div
+          key="wf-selection-menu"
           class="wf-selection-menu"
           style={{
             left: `${selectionMenu.x}px`,
@@ -1442,11 +1448,11 @@ export function ReaderOverlay({
             复制
           </button>
         </div>
-      )}
+      ) : null}
 
       {/* 写想法弹窗 */}
-      {thoughtDraft && (
-        <div class="wf-modal-backdrop" onClick={() => setThoughtDraft(null)}>
+      {thoughtDraft ? (
+        <div key="wf-thought-modal" class="wf-modal-backdrop" onClick={() => setThoughtDraft(null)}>
           <div
             class="wf-modal-card"
             style={{ backgroundColor: theme.surface, borderColor: theme.border, color: theme.text }}
@@ -1501,10 +1507,11 @@ export function ReaderOverlay({
             </div>
           </div>
         </div>
-      )}
+      ) : null}
 
-      {/* 主书页阅读舞台 */}
+      {/* 主书页阅读舞台（显式稳定 key，确保任何浮层/提示显隐时绝不重建 DOM 或重置滚动位置） */}
       <div
+        key="wf-scroll-area"
         class="wf-scroll-area"
         ref={scrollRef}
         onMouseUp={handleContentMouseUp}
@@ -1676,20 +1683,27 @@ export function ReaderOverlay({
                   }}
                   onDblClick={(e) => {
                     e.preventDefault();
+                    const rootNode = (e.currentTarget as HTMLElement).getRootNode() as ShadowRoot | Document;
+                    if (typeof (rootNode as ShadowRoot & { getSelection?: () => Selection | null }).getSelection === 'function') {
+                      (rootNode as ShadowRoot & { getSelection: () => Selection | null }).getSelection()?.removeAllRanges();
+                    }
                     window.getSelection()?.removeAllRanges();
                     handleToggleQuoteCb(activeIdx);
                   }}
                 >
-                  {savedQuoteTextSet.has(cur.text) && (
+                  {savedQuoteTextSet.has(cur.text) ? (
                     <button
+                      key="quote-seal"
+                      type="button"
                       class="wf-quote-seal"
                       title="已圈点收藏金句（按 S 或点击取消）"
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={(e) => {
                         e.stopPropagation();
                         handleToggleQuoteCb(activeIdx);
                       }}
                     />
-                  )}
+                  ) : null}
                   {renderCleanSentenceSpans(
                     cur,
                     settings.companion.showGlossaryHover,
@@ -1932,6 +1946,7 @@ export function ReaderOverlay({
 
       {/* 极简底部胶囊条（每个按钮点击均给出清晰说明） */}
       <div
+        key="wf-floating-bar"
         class={`wf-floating-bar ${chromeDimmed ? 'wf-chrome-dimmed' : ''}`}
         style={{ backgroundColor: theme.chrome, borderColor: theme.border }}
       >

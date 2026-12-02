@@ -30,7 +30,7 @@ export function CatalogDrawer({
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <strong style={{ fontSize: '14px' }}>全书目录</strong>
-          <button class="wf-icon-btn" style={{ borderColor: theme.border }} onClick={onClose}>
+          <button type="button" class="wf-icon-btn" style={{ borderColor: theme.border }} onClick={onClose}>
             <IconClose size={14} />
           </button>
         </div>
@@ -46,6 +46,7 @@ export function CatalogDrawer({
               return (
                 <button
                   key={`${ch.chapterUid}-${idx}`}
+                  type="button"
                   class="wf-catalog-item"
                   style={{
                     paddingLeft: `${11 + Math.max(0, ch.level - 1) * 14}px`,

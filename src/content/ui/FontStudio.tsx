@@ -166,7 +166,7 @@ export function FontStudio({
         />
       )}
 
-      {fontMsg && <div style={{ fontSize: '11.5px', color: theme.accent }}>{fontMsg}</div>}
+      {fontMsg ? <div key="font-msg" style={{ fontSize: '11.5px', color: theme.accent }}>{fontMsg}</div> : null}
 
       {importedFonts.length > 0 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>

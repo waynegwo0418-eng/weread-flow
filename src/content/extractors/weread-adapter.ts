@@ -11,6 +11,7 @@ import type {
   WeReadLayoutMode,
 } from '../../shared/types';
 import { rebuildBlocksFromCanvases } from './canvas-rebuilder';
+import { extractCatalogFromDom, findMatchingCatalogDomItem } from './catalog-extractor';
 import { extractBlocksFromDom } from './dom-extractor';
 import {
   loadLocalBookmarks,
@@ -274,18 +275,8 @@ export class WeReadAdapter {
     if (this.bookMeta.chapters.length > 0) {
       return this.bookMeta.chapters;
     }
-    // 兜底：若用户打开过微信读书原生目录 DOM，直接读取目录列表
-    const domItems = Array.from(
-      document.querySelectorAll<HTMLElement>('.readerCatalog_list_item, .chapterItem, [class*="Catalog_list_item"]')
-    );
-    return domItems
-      .map((el, idx) => ({
-        chapterUid: idx + 1,
-        chapterIdx: idx + 1,
-        title: (el.textContent || '').trim(),
-        level: el.className.includes('level_2') ? 2 : 1,
-      }))
-      .filter((c) => c.title.length > 0);
+    // 兜底：若用户打开过微信读书原生目录 DOM，精准提取顶层目录条目（防父子嵌套重复并保留缩进层级）
+    return extractCatalogFromDom(document);
   }
 
   private extractFromActiveCanvases(): ExtractedBlock[] {
@@ -500,16 +491,13 @@ export class WeReadAdapter {
    * 在浮层中直接跳转微信读书目录章节
    */
   public jumpToChapter(item: ChapterCatalogItem): { ok: boolean; hint: string } {
-    // 1. 尝试直接点原版目录里对应的章节条目（若目录未展开，先触发目录按钮）
+    // 1. 尝试直接点原版目录里对应的顶层章节条目（若目录未展开，先触发目录按钮）
     const clickMatchingDomItem = (): boolean => {
-      const nodes = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          '.readerCatalog_list_item, .chapterItem, [class*="Catalog_list_item"]'
-        )
-      );
-      const match = nodes.find((el) => (el.textContent || '').trim() === item.title.trim());
+      const match = findMatchingCatalogDomItem(document, item);
       if (match) {
-        match.click();
+        const clickable =
+          match.querySelector<HTMLElement>('.readerCatalog_list_item_inner, a, button') || match;
+        clickable.click();
         this.scheduleNotify(550);
         return true;
       }

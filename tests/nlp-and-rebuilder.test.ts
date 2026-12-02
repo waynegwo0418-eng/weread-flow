@@ -12,6 +12,11 @@ import {
 } from '../src/content/nlp/breath-cascade';
 import { matchGlossaryInText } from '../src/content/nlp/glossary-matcher';
 import { rebuildBlocksFromCanvases, splitColumnsIfDoubleColumn } from '../src/content/extractors/canvas-rebuilder';
+import {
+  dedupeNestedElements,
+  normalizeCatalogTitle,
+  parseCatalogLevelFromClassNames,
+} from '../src/content/extractors/catalog-extractor';
 import { findOverlapRangeInSentence } from '../src/content/weread/notes-bridge';
 import { resolveFontFamily } from '../src/content/ui/font-manager';
 import {
@@ -386,5 +391,42 @@ describe('v4.2 温润视线波纹与黄金上 1/3 视线托举 (#9)', () => {
     expect(shortPageMs).toBeGreaterThanOrEqual(5500);
     expect(densePageMs).toBeGreaterThan(shortPageMs * 2);
     expect(fasterMs).toBeLessThan(densePageMs);
+  });
+
+  it('v5.0.1 目录 DOM 嵌套父子去重与多级缩进解析（根治 5 倍重复目录）', () => {
+    interface FakeNode {
+      id: string;
+      parentElement: FakeNode | null;
+    }
+    const ul: FakeNode = { id: 'ul', parentElement: null };
+    const li1: FakeNode = { id: 'li-1', parentElement: ul };
+    const inner1: FakeNode = { id: 'inner-1', parentElement: li1 };
+    const title1: FakeNode = { id: 'title-1', parentElement: inner1 };
+    const text1: FakeNode = { id: 'text-1', parentElement: title1 };
+    const span1: FakeNode = { id: 'span-1', parentElement: text1 };
+
+    const li2: FakeNode = { id: 'li-2', parentElement: ul };
+    const inner2: FakeNode = { id: 'inner-2', parentElement: li2 };
+
+    // 模拟 [class*="Catalog_list_item"] 同时命中外层 li 及 4 层嵌套子节点
+    const deduped = dedupeNestedElements([li1, inner1, title1, text1, span1, li2, inner2]);
+    expect(deduped.map((n) => n.id)).toEqual(['li-1', 'li-2']);
+
+    // 即使 level_2 挂在内部 *_inner 节点而非外层 li，也能精准还原二级/三级缩进
+    expect(
+      parseCatalogLevelFromClassNames([
+        'readerCatalog_list_item',
+        'readerCatalog_list_item_inner readerCatalog_list_item_level_2',
+      ])
+    ).toBe(2);
+    expect(
+      parseCatalogLevelFromClassNames([
+        'readerCatalog_list_item',
+        'readerCatalog_list_item_inner readerCatalog_list_item_level_3',
+      ])
+    ).toBe(3);
+    expect(parseCatalogLevelFromClassNames(['readerCatalog_list_item'])).toBe(1);
+
+    expect(normalizeCatalogTitle('  我与明史\n  （代自序）  ')).toBe('我与明史 （代自序）');
   });
 });

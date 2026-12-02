@@ -477,7 +477,7 @@ export function SettingsDrawer({
                   </button>
                 )}
               </div>
-              {bgMsg && <div style={{ fontSize: '11.5px', color: theme.accent }}>{bgMsg}</div>}
+              {bgMsg ? <div key="bg-msg" style={{ fontSize: '11.5px', color: theme.accent }}>{bgMsg}</div> : null}
 
               <div style={{ marginTop: '4px', fontSize: '12px', fontWeight: 600 }}>
                 一键光学护眼预设（独立于系统亮度）
@@ -960,7 +960,7 @@ export function SettingsDrawer({
               配置完成后，每章只需 1 次轻量化请求，即可同时生成「15 秒导读地图」「右侧书边眉批」与「人物/概念悬停小词典」，且结果永久缓存在本地，不重复扣费。也支持按需「AI 讲人话」。
             </div>
 
-            {companionStatus && <div style={{ fontSize: '11.5px', color: theme.accent }}>{companionStatus}</div>}
+            {companionStatus ? <div key="companion-status" style={{ fontSize: '11.5px', color: theme.accent }}>{companionStatus}</div> : null}
 
             <div class="wf-grid-2">
               <button
@@ -1053,7 +1053,7 @@ export function SettingsDrawer({
               </button>
             </div>
 
-            {testMsg && <div style={{ fontSize: '11.5px', lineHeight: 1.55, color: theme.accent }}>{testMsg}</div>}
+            {testMsg ? <div key="test-msg" style={{ fontSize: '11.5px', lineHeight: 1.55, color: theme.accent }}>{testMsg}</div> : null}
           </div>
         )}
       </div>
