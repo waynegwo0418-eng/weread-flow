@@ -148,6 +148,8 @@ export function ReaderOverlay({
   const [importedFonts, setImportedFonts] = useState<ImportedFontRecord[]>([]);
   const [selectionMenu, setSelectionMenu] = useState<SelectionPopoverState | null>(null);
   const [thoughtDraft, setThoughtDraft] = useState<{ abstractText: string; content: string } | null>(null);
+  const [chapterSwitching, setChapterSwitching] = useState<'prev' | 'next' | null>(null);
+  const chapterSwitchTimerRef = useRef<number | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -175,6 +177,18 @@ export function ReaderOverlay({
     setToast(msg || null);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), duration);
+  };
+
+  const triggerChapterNavigate = (dir: 'prev' | 'next') => {
+    if (chapterSwitching) return;
+    setChapterSwitching(dir);
+    if (chapterSwitchTimerRef.current !== null) window.clearTimeout(chapterSwitchTimerRef.current);
+    chapterSwitchTimerRef.current = window.setTimeout(() => {
+      chapterSwitchTimerRef.current = null;
+      setChapterSwitching(null);
+    }, 3600);
+    const res = onNavigate(dir);
+    showExplainToast(res.hint, 2200);
   };
 
   const applySettings = (next: UserSettings, explainToast?: string) => {
@@ -433,6 +447,11 @@ export function ReaderOverlay({
     setInlineExplains({});
     lastCompanionReqRef.current = '';
     setSelectionMenu(null);
+    setChapterSwitching(null);
+    if (chapterSwitchTimerRef.current !== null) {
+      window.clearTimeout(chapterSwitchTimerRef.current);
+      chapterSwitchTimerRef.current = null;
+    }
 
     if (changed && chapter.chapterTitle) {
       showExplainToast(`已切换至：${chapter.chapterTitle}`, 2000);
@@ -561,6 +580,10 @@ export function ReaderOverlay({
       if (saveProgressTimerRef.current !== null) {
         window.clearTimeout(saveProgressTimerRef.current);
         saveProgressTimerRef.current = null;
+      }
+      if (chapterSwitchTimerRef.current !== null) {
+        window.clearTimeout(chapterSwitchTimerRef.current);
+        chapterSwitchTimerRef.current = null;
       }
       if (chapterKeyRef.current) {
         saveSentenceProgress(chapterKeyRef.current, activeIdxRef.current);
@@ -1016,8 +1039,7 @@ export function ReaderOverlay({
           if (pageIdx < totalPages - 1) {
             turnToPage(pageIdx + 1);
           } else {
-            const res = onNavigate('next');
-            showExplainToast(res.hint);
+            triggerChapterNavigate('next');
           }
         } else if (
           e.key === 'ArrowLeft' ||
@@ -1034,8 +1056,7 @@ export function ReaderOverlay({
           if (pageIdx > 0) {
             turnToPage(pageIdx - 1);
           } else {
-            const res = onNavigate('prev');
-            showExplainToast(res.hint);
+            triggerChapterNavigate('prev');
           }
         }
         return;
@@ -1108,6 +1129,7 @@ export function ReaderOverlay({
     totalCount,
     totalPages,
     blindActive,
+    chapterSwitching,
   ]);
 
   const progressRatio =
@@ -1862,32 +1884,44 @@ export function ReaderOverlay({
                 <div class="wf-chapter-footer" style={{ borderColor: theme.border, color: theme.muted }}>
                   <button
                     class="wf-btn"
-                    style={{ borderColor: theme.border }}
+                    style={{ borderColor: theme.border, opacity: chapterSwitching === 'prev' ? 0.6 : 1 }}
+                    disabled={chapterSwitching !== null}
                     onClick={() => {
                       if (safePage > 0) {
                         turnToPage(safePage - 1);
                       } else {
-                        showExplainToast(onNavigate('prev').hint);
+                        triggerChapterNavigate('prev');
                       }
                     }}
                   >
-                    ← {safePage > 0 ? '上一页' : navPrevLabel}
+                    ← {safePage > 0 ? '上一页' : chapterSwitching === 'prev' ? '加载中…' : navPrevLabel}
                   </button>
                   <span style={{ fontVariantNumeric: 'tabular-nums' }}>
                     第 {safePage + 1} / {totalPages} 页 · 画面静止不滚动
                   </span>
                   <button
                     class="wf-btn"
-                    style={{ borderColor: theme.accent, color: theme.accent, fontWeight: 600 }}
+                    style={{
+                      borderColor: theme.accent,
+                      color: theme.accent,
+                      fontWeight: 600,
+                      opacity: chapterSwitching === 'next' ? 0.65 : 1,
+                    }}
+                    disabled={chapterSwitching !== null}
                     onClick={() => {
                       if (safePage < totalPages - 1) {
                         turnToPage(safePage + 1);
                       } else {
-                        showExplainToast(onNavigate('next').hint);
+                        triggerChapterNavigate('next');
                       }
                     }}
                   >
-                    {safePage < totalPages - 1 ? '下一页' : navNextLabel} →
+                    {safePage < totalPages - 1
+                      ? '下一页'
+                      : chapterSwitching === 'next'
+                        ? '正在切章…'
+                        : navNextLabel}{' '}
+                    →
                   </button>
                 </div>
               </div>

@@ -139,7 +139,7 @@
 
   function scheduleFlush() {
     if (flushTimer !== null) return;
-    flushTimer = window.setTimeout(flushBatch, 60);
+    flushTimer = window.setTimeout(flushBatch, 35);
   }
 
   function notifyClear(canvas: HTMLCanvasElement) {

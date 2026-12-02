@@ -44,6 +44,7 @@ export class WeReadAdapter {
   private hydratedScopes = new Set<string>();
   private hydrationToken = 0;
   private hydrating = false;
+  private awaitingChapterNav = false;
   private changeListeners = new Set<() => void>();
   private metaListeners = new Set<(meta: WeReadBookMeta) => void>();
   private notesListeners = new Set<() => void>();
@@ -183,12 +184,19 @@ export class WeReadAdapter {
       stopY = Math.min(stopY, Math.max(0, footerDocTop - Math.round(viewportH * 0.45)));
     }
 
-    const step = Math.max(420, Math.round(viewportH * 0.76));
-    const maxSteps = 34;
+    const step = Math.max(460, Math.round(viewportH * 0.88));
+    const maxSteps = 30;
 
     const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
     try {
+      // 先让新章第 1 页立刻渲染给用户阅读，160ms 后再在后台静默补全后续画布，切章零等待感
+      if (!force) {
+        await sleep(160);
+        if (token !== this.hydrationToken) return;
+        if (this.getCurrentChapterScope() !== scope) return;
+      }
+
       // 先确保顶部区域已归档（若用户刚从中部打开，也补抓章首）
       const startPositions: number[] = [];
       if (savedY > step) {
@@ -212,7 +220,7 @@ export class WeReadAdapter {
         if (this.getCurrentChapterScope() !== scope) return;
 
         window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });
-        await sleep(135);
+        await sleep(90);
 
         // 动态追踪页面增高（部分章节在滚动中才撑开总高度）
         const nextMax = Math.max(0, (document.scrollingElement || document.documentElement).scrollHeight - viewportH);
@@ -228,13 +236,13 @@ export class WeReadAdapter {
       if (token !== this.hydrationToken) return;
       if (this.getCurrentChapterScope() !== scope) return;
 
-      // 等待最后一批 60ms glyph batch 落袋，然后静默恢复原版滚动位置
-      await sleep(120);
+      // 等待最后一批 35ms glyph batch 落袋，然后静默恢复原版滚动位置
+      await sleep(80);
       if (token !== this.hydrationToken) return;
 
       window.scrollTo({ top: savedY, behavior: 'instant' as ScrollBehavior });
       this.hydratedScopes.add(scope);
-      this.scheduleNotify(60);
+      this.scheduleNotify(40, true);
     } finally {
       if (token === this.hydrationToken) {
         this.hydrating = false;
@@ -282,14 +290,19 @@ export class WeReadAdapter {
     });
   }
 
-  private scheduleNotify(delay = 220) {
+  private scheduleNotify(delay = 140, forceReset = false) {
+    // 后台补全画布期间采用节流（不反复取消已排队的定时器），彻底杜绝 90ms 步进饿死 220ms 防抖
+    if (this.hydrating && !forceReset && this.notifyTimer !== null) {
+      return;
+    }
+    const effectiveDelay = this.awaitingChapterNav ? Math.min(delay, 45) : delay;
     if (this.notifyTimer !== null) {
       window.clearTimeout(this.notifyTimer);
     }
     this.notifyTimer = window.setTimeout(() => {
       this.notifyTimer = null;
       this.changeListeners.forEach((cb) => cb());
-    }, delay);
+    }, effectiveDelay);
   }
 
   private handleWindowMessage = (event: MessageEvent) => {
@@ -347,7 +360,7 @@ export class WeReadAdapter {
           this.upsertScrollCanvasSlice(cid, list);
         }
       }
-      this.scheduleNotify(220);
+      this.scheduleNotify(this.hydrating ? 240 : 120);
     }
   };
 
@@ -696,7 +709,10 @@ export class WeReadAdapter {
    * 在浮层中直接跳转微信读书目录章节
    */
   public jumpToChapter(item: ChapterCatalogItem): { ok: boolean; hint: string } {
-    this.resetChapterCanvasCache();
+    const beforeKey = this.extractCurrentChapter().chapterKey;
+    const beforeTitle = this.getChapterTitle();
+    this.cancelHydration();
+    this.awaitingChapterNav = true;
     // 1. 尝试直接点原版目录里对应的顶层章节条目（若目录未展开，先触发目录按钮）
     const clickMatchingDomItem = (): boolean => {
       const match = findMatchingCatalogDomItem(document, item);
@@ -704,7 +720,7 @@ export class WeReadAdapter {
         const clickable =
           match.querySelector<HTMLElement>('.readerCatalog_list_item_inner, a, button') || match;
         clickable.click();
-        this.scheduleNotify(550);
+        this.scheduleChapterChangePolls(beforeKey, beforeTitle, 'next', false);
         return true;
       }
       return false;
@@ -777,9 +793,14 @@ export class WeReadAdapter {
     document.dispatchEvent(new KeyboardEvent('keyup', evInit));
   }
 
-  private scheduleChapterChangePolls(beforeKey: string, direction: 'next' | 'prev', allowFallbackKey: boolean) {
+  private scheduleChapterChangePolls(
+    beforeKey: string,
+    beforeTitle: string,
+    direction: 'next' | 'prev',
+    allowFallbackKey: boolean
+  ) {
     this.clearNavPolls();
-    const checkpoints = [300, 750, 1400, 2300, 3500];
+    const checkpoints = [120, 260, 460, 720, 1050, 1500, 2200, 3200];
     let settled = false;
     let fallbackSent = false;
 
@@ -791,16 +812,18 @@ export class WeReadAdapter {
         const after = this.extractCurrentChapter();
         if (after.chapterKey !== beforeKey && after.blocks.length > 0) {
           settled = true;
+          this.awaitingChapterNav = false;
           this.clearNavPolls();
           this.changeListeners.forEach((cb) => cb());
           return;
         }
-        // 若 750ms 后原版仍未响应点击，自动补发一次原生翻页快捷键作为双保险
-        if (delay === 750 && allowFallbackKey && !fallbackSent) {
+        // 仅当 1050ms 后原版章节标题仍完全未变时再补发原生翻页键，避免网络加载中误触发连跳两章
+        if (delay === 1050 && allowFallbackKey && !fallbackSent && this.getChapterTitle() === beforeTitle) {
           fallbackSent = true;
           this.dispatchNativeArrow(direction);
         }
         if (delay === checkpoints[checkpoints.length - 1]) {
+          this.awaitingChapterNav = false;
           this.changeListeners.forEach((cb) => cb());
         }
       }, delay);
@@ -813,8 +836,11 @@ export class WeReadAdapter {
    */
   public navigate(direction: 'next' | 'prev'): { ok: boolean; hint: string } {
     const beforeKey = this.extractCurrentChapter().chapterKey;
+    const beforeTitle = this.getChapterTitle();
     const layoutMode = this.detectLayoutMode();
-    this.resetChapterCanvasCache();
+    // 仅停止当前后台预滚，保留旧章内容直到新章真正到达，避免等待期间画面内容突然缩水
+    this.cancelHydration();
+    this.awaitingChapterNav = true;
     const isInsideOurOverlay = (el: Element) => el.closest('#weread-flow-shadow-host') !== null;
 
     if (layoutMode === 'horizontal') {
@@ -839,13 +865,13 @@ export class WeReadAdapter {
         const btn = document.querySelector<HTMLElement>(sel);
         if (btn && !isInsideOurOverlay(btn)) {
           this.dispatchWeReadClick(btn);
-          this.scheduleChapterChangePolls(beforeKey, direction, true);
+          this.scheduleChapterChangePolls(beforeKey, beforeTitle, direction, true);
           return { ok: true, hint: direction === 'next' ? '正在翻至下一页…' : '正在返回上一页…' };
         }
       }
 
       this.dispatchNativeArrow(direction);
-      this.scheduleChapterChangePolls(beforeKey, direction, false);
+      this.scheduleChapterChangePolls(beforeKey, beforeTitle, direction, false);
       return { ok: true, hint: direction === 'next' ? '正在翻至下一页…' : '正在返回上一页…' };
     }
 
@@ -872,7 +898,7 @@ export class WeReadAdapter {
       });
       if (hit) {
         this.dispatchWeReadClick(hit);
-        this.scheduleChapterChangePolls(beforeKey, direction, true);
+        this.scheduleChapterChangePolls(beforeKey, beforeTitle, direction, true);
         return { ok: true, hint: direction === 'next' ? '正在加载下一章…' : '正在返回上一章…' };
       }
     }
@@ -890,7 +916,7 @@ export class WeReadAdapter {
       if (curIdx !== -1 && targetIdx >= 0 && targetIdx < catalog.length) {
         const res = this.jumpToChapter(catalog[targetIdx]);
         if (res.ok) {
-          this.scheduleChapterChangePolls(beforeKey, direction, true);
+          this.scheduleChapterChangePolls(beforeKey, beforeTitle, direction, true);
           return res;
         }
       }
@@ -905,13 +931,13 @@ export class WeReadAdapter {
     });
     if (matched) {
       this.dispatchWeReadClick(matched);
-      this.scheduleChapterChangePolls(beforeKey, direction, true);
+      this.scheduleChapterChangePolls(beforeKey, beforeTitle, direction, true);
       return { ok: true, hint: direction === 'next' ? '正在加载下一章…' : '正在返回上一章…' };
     }
 
     // 4. 终极兜底：派发原生方向键（不再被自身浮层拦截）
     this.dispatchNativeArrow(direction);
-    this.scheduleChapterChangePolls(beforeKey, direction, false);
+    this.scheduleChapterChangePolls(beforeKey, beforeTitle, direction, false);
     return { ok: true, hint: direction === 'next' ? '正在加载下一章…' : '正在返回上一章…' };
   }
 }
