@@ -121,6 +121,8 @@
     font: string;
     canvasWidth: number;
     canvasHeight: number;
+    canvasDocTop: number;
+    canvasDocLeft: number;
     timestamp: number;
   }
 
@@ -238,6 +240,8 @@
           font,
           canvasWidth: Math.round((rect.width || canvas.width) * 10) / 10,
           canvasHeight: Math.round((rect.height || canvas.height) * 10) / 10,
+          canvasDocTop: Math.round(rect.top + window.scrollY),
+          canvasDocLeft: Math.round(rect.left + window.scrollX),
           timestamp: Date.now(),
         });
         scheduleFlush();

@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import type { ThemePalette } from '../../shared/themes';
 import type { ProcessedSentence, ReflowMode } from '../../shared/types';
-import { computeBlindPageDurationMs } from './reading-focus';
+import { computeBlindPageDurationMs, type SmartPageRange } from './reading-focus';
 import { SentenceBlock } from './SentenceBlock';
 
 interface RollingBlindStageProps {
   chapterKey: string;
   sentences: ProcessedSentence[];
+  pages: SmartPageRange[];
   pageIdx: number;
-  pagedSize: number;
-  totalPages: number;
   paused: boolean;
   suspended: boolean;
   zenMode: boolean;
@@ -49,9 +48,8 @@ interface RollingBlindStageProps {
 export function RollingBlindStage({
   chapterKey,
   sentences,
+  pages,
   pageIdx,
-  pagedSize,
-  totalPages,
   paused,
   suspended,
   zenMode,
@@ -80,17 +78,20 @@ export function RollingBlindStage({
   onNavigateChapter,
   onExitBlind,
 }: RollingBlindStageProps) {
-  const safePage = Math.max(0, Math.min(pageIdx, Math.max(0, totalPages - 1)));
-  const start = safePage * pagedSize;
+  const totalPages = Math.max(1, pages.length);
+  const safePage = Math.max(0, Math.min(pageIdx, totalPages - 1));
+  const curRange = pages[safePage] ?? { start: 0, end: 0 };
+  const start = curRange.start;
   const curSlice = useMemo(
-    () => sentences.slice(start, start + pagedSize),
-    [sentences, start, pagedSize]
+    () => sentences.slice(curRange.start, curRange.end),
+    [sentences, curRange.start, curRange.end]
   );
   const hasNextPage = safePage < totalPages - 1;
-  const nextStart = (safePage + 1) * pagedSize;
+  const nextRange = hasNextPage ? pages[safePage + 1] : null;
+  const nextStart = nextRange?.start ?? 0;
   const nextSlice = useMemo(
-    () => (hasNextPage ? sentences.slice(nextStart, nextStart + pagedSize) : []),
-    [sentences, hasNextPage, nextStart, pagedSize]
+    () => (nextRange ? sentences.slice(nextRange.start, nextRange.end) : []),
+    [sentences, nextRange]
   );
 
   const pageDurationMs = useMemo(

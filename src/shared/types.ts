@@ -310,6 +310,8 @@ export interface CanvasGlyphRecord {
   font: string;
   canvasWidth: number;
   canvasHeight: number;
+  canvasDocTop?: number;
+  canvasDocLeft?: number;
   timestamp: number;
 }
 

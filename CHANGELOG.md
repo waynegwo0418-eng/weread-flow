@@ -2,6 +2,11 @@
 
 All notable changes to **WeRead Flow（阅息）** are documented in this file.
 
+## [5.0.2] - 2026-12-02
+### Fixed & Improved
+- **根治竖向滚动 Canvas 章节（如《南明史》）只抓前几页就提示下一章的问题**：在 `canvas-hook.ts` 与 `weread-adapter.ts` 中新增「按文档纵坐标归档当前章全部 Canvas 切片」与「静默预滚补全本章懒渲染画布」机制（严格限定在本章底部栏之前，绝不意外跳章），打开沉浸阅读 1~2 秒内自动补齐整章正文，不再翻 2~3 页就跳下一章。
+- **静态分页 & 卷帘刷新升级为智能视觉字量切页**：新增 `buildSmartPages` 与 `findPageForSentence`，按当前屏舒适视觉字量动态切页并防止小标题孤零零落单在页尾；切入「静态分页」自动精准对齐当前阅读句、每次翻页自动回到页首，并补齐 `J` / `K` / `↑` / `↓` 翻页快捷键。
+
 ## [5.0.1] - 2026-12-02
 ### Fixed
 - **修复收藏金句（双击 / 点击小红点）页面跳回顶部的 Bug**：将提示条 `toast` 从空字符串改为 `null` 并为滚动容器 `.wf-scroll-area` 及各同级浮层补齐稳定 `key`，根治 Preact 回收滚动容器导致 `scrollTop` 清零的问题；同步优化 Shadow DOM 双击清选区与小红点防夺焦，并全仓排查同类空字符串条件渲染。

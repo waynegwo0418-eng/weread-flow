@@ -21,8 +21,10 @@ import { findOverlapRangeInSentence } from '../src/content/weread/notes-bridge';
 import { resolveFontFamily } from '../src/content/ui/font-manager';
 import {
   buildOpticalVeilStyle,
+  buildSmartPages,
   computeBlindPageDurationMs,
   computeGoldenBandScrollDelta,
+  findPageForSentence,
   findSentenceAtGoldenLine,
   getWarmRippleOpacity,
 } from '../src/content/ui/reading-focus';
@@ -428,5 +430,36 @@ describe('v4.2 温润视线波纹与黄金上 1/3 视线托举 (#9)', () => {
     expect(parseCatalogLevelFromClassNames(['readerCatalog_list_item'])).toBe(1);
 
     expect(normalizeCatalogTitle('  我与明史\n  （代自序）  ')).toBe('我与明史 （代自序）');
+  });
+
+  it('v5.0.2 智能静态分页：按每页舒适字量均衡切页、防止标题落单页尾并精准反查页码', () => {
+    const mockSentences = [
+      { type: 'sentence' as const, text: '弘光元年二月，朝议纷纭，群臣争论不休，各自揣度圣意。'.repeat(3) },
+      { type: 'sentence' as const, text: '马士英与阮大铖趁机排挤东林诸臣，江南局势日益危急。'.repeat(3) },
+      { type: 'sentence' as const, text: '史可法督师扬州，日夜忧心江北防务，上疏力陈战守之计。'.repeat(3) },
+      { type: 'heading' as const, text: '第二节 扬州防线' },
+      { type: 'sentence' as const, text: '四月清兵南下，直逼扬州城下，城中守军殊死抵抗。'.repeat(3) },
+      { type: 'sentence' as const, text: '史可法誓与城池共存亡，留下了光照史册的绝命遗书。'.repeat(3) },
+    ];
+
+    const pages = buildSmartPages(mockSentences, 6);
+    expect(pages.length).toBeGreaterThanOrEqual(2);
+    // 完整覆盖所有句子且无缝衔接
+    expect(pages[0].start).toBe(0);
+    expect(pages[pages.length - 1].end).toBe(mockSentences.length);
+    for (let i = 1; i < pages.length; i++) {
+      expect(pages[i].start).toBe(pages[i - 1].end);
+    }
+    // 标题绝不孤零零留在某页末尾
+    for (const p of pages) {
+      const lastItem = mockSentences[p.end - 1];
+      if (p.end - p.start > 1 && p.end < mockSentences.length) {
+        expect(lastItem.type).not.toBe('heading');
+      }
+    }
+    // 反查句子所在页码
+    const headingPage = findPageForSentence(pages, 3);
+    expect(pages[headingPage].start).toBeLessThanOrEqual(3);
+    expect(pages[headingPage].end).toBeGreaterThan(3);
   });
 });

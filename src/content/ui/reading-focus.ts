@@ -1,4 +1,4 @@
-import type { OpticalSettings, ThemeId } from '../../shared/types';
+import type { OpticalSettings, ProcessedSentence, ThemeId } from '../../shared/types';
 
 /**
  * #9：温润视线波纹（非对称柔光聚光灯透明度阶梯）
@@ -177,4 +177,79 @@ export function computeBlindPageDurationMs(
   }
   const ms = (Math.max(20, totalChars) / safeSpeed) * 60_000 + 1800;
   return Math.round(Math.max(5500, Math.min(80000, ms)));
+}
+
+export interface SmartPageRange {
+  start: number;
+  end: number;
+}
+
+function estimateSentenceVisualWeight(s: Pick<ProcessedSentence, 'type' | 'text' | 'breathLines'>): number {
+  if (s.type === 'image') return 220;
+  if (s.type === 'heading') return 58;
+  const textLen = s.text.length;
+  const breathCount = s.breathLines?.length ?? 0;
+  const bodyWeight =
+    breathCount > 1 ? Math.max(textLen, breathCount * 26) : Math.max(textLen, 30);
+  return bodyWeight + 14;
+}
+
+/**
+ * 智能静态分页：按每页舒适视觉字量动态切页（兼容意群呼吸 / 编辑微段 / 原书自然段）
+ * - 避免长自然段模式下 6 段塞爆一屏、翻两页就切章；
+ * - 避免短对话模式下 15 句溢出一屏；
+ * - 避免把小标题孤零零留在页尾（自动推至下一页页首）。
+ */
+export function buildSmartPages(
+  sentences: Array<Pick<ProcessedSentence, 'type' | 'text' | 'breathLines'>>,
+  pagedSize: number
+): SmartPageRange[] {
+  const total = sentences.length;
+  if (total === 0) return [{ start: 0, end: 0 }];
+
+  const safeSize = Math.max(4, Math.min(10, Math.round(pagedSize || 6)));
+  const charBudget = safeSize * 68;
+  const maxUnits = Math.max(safeSize + 4, 8);
+
+  const pages: SmartPageRange[] = [];
+  let cursor = 0;
+
+  while (cursor < total) {
+    const start = cursor;
+    let weight = 0;
+    let count = 0;
+
+    while (cursor < total) {
+      const nextWeight = estimateSentenceVisualWeight(sentences[cursor]);
+      if (count > 0 && (count >= maxUnits || weight + nextWeight > charBudget * 1.12)) {
+        break;
+      }
+      weight += nextWeight;
+      count++;
+      cursor++;
+    }
+
+    // 排版防孤行：若当前页最后一项是章节/小节标题且后面还有正文，将其推至下一页页首
+    if (count > 1 && cursor < total && sentences[cursor - 1].type === 'heading') {
+      cursor--;
+    }
+
+    pages.push({ start, end: cursor });
+  }
+
+  return pages;
+}
+
+/**
+ * 根据当前句子索引反查所在的静态页码（切入静态分页/卷帘模式时精准对齐阅读位置）
+ */
+export function findPageForSentence(pages: SmartPageRange[], sentenceIdx: number): number {
+  if (pages.length === 0) return 0;
+  const clamped = Math.max(0, sentenceIdx);
+  for (let i = 0; i < pages.length; i++) {
+    if (clamped >= pages[i].start && clamped < pages[i].end) {
+      return i;
+    }
+  }
+  return Math.max(0, pages.length - 1);
 }

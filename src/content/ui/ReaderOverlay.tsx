@@ -54,7 +54,9 @@ import {
 import { NotesDrawer } from './NotesDrawer';
 import {
   buildOpticalVeilStyle,
+  buildSmartPages,
   computeGoldenBandScrollDelta,
+  findPageForSentence,
   findSentenceAtGoldenLine,
   getWarmRippleOpacity,
 } from './reading-focus';
@@ -259,7 +261,7 @@ export function ReaderOverlay({
       showExplainToast('已退出卷帘静止阅读，恢复常规阅读视图', 2000);
     } else {
       stopSpeech();
-      setPageIdx(Math.floor(activeIdxRef.current / settings.pagedSize));
+      setPageIdx(findPageForSentence(smartPagesRef.current, activeIdxRef.current));
       setBlindActive(true);
       setBlindPaused(false);
       if (settings.zenMode) {
@@ -390,7 +392,32 @@ export function ReaderOverlay({
   }, [baseSentences, bookmarks, popularHighlights, reviews, companionData]);
 
   const totalCount = sentences.length;
-  const totalPages = Math.max(1, Math.ceil(totalCount / settings.pagedSize));
+  const smartPages = useMemo(
+    () => buildSmartPages(sentences, settings.pagedSize),
+    [sentences, settings.pagedSize]
+  );
+  const smartPagesRef = useRef(smartPages);
+  smartPagesRef.current = smartPages;
+  const totalPages = Math.max(1, smartPages.length);
+
+  const turnToPage = useCallback((nextP: number) => {
+    const pages = smartPagesRef.current;
+    const clampedPage = Math.max(0, Math.min(nextP, Math.max(0, pages.length - 1)));
+    const pageStart = pages[clampedPage]?.start ?? 0;
+    setPageIdx(clampedPage);
+    setActiveIdx(pageStart);
+    programmaticScrollUntilRef.current = performance.now() + 320;
+    scrollRef.current?.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, []);
+
+  // 切入「静态分页」或调整每页密度时，自动把页码精准对齐到当前正在读的那一句并回到页首
+  useEffect(() => {
+    if (settings.readingMode === 'paged') {
+      const syncedPage = findPageForSentence(smartPages, activeIdxRef.current);
+      setPageIdx(syncedPage);
+      scrollRef.current?.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, [settings.readingMode, settings.pagedSize]);
 
   // 章节变化时恢复进度并重置 AI 伴读状态
   const prevChapterKeyRef = useRef<string>(chapter.chapterKey);
@@ -414,7 +441,7 @@ export function ReaderOverlay({
     loadSentenceProgress(chapter.chapterKey).then((savedIdx) => {
       const clamped = Math.max(0, Math.min(savedIdx, Math.max(0, baseSentences.length - 1)));
       setActiveIdx(clamped);
-      setPageIdx(Math.floor(clamped / settings.pagedSize));
+      setPageIdx(findPageForSentence(smartPagesRef.current, clamped));
       programmaticScrollUntilRef.current = performance.now() + 750;
 
       if (clamped > 0) {
@@ -659,7 +686,7 @@ export function ReaderOverlay({
     if (idx === -1) return;
 
     setActiveIdx(idx);
-    setPageIdx(Math.floor(idx / settings.pagedSize));
+    setPageIdx(findPageForSentence(smartPagesRef.current, idx));
     programmaticScrollUntilRef.current = performance.now() + 650;
     window.setTimeout(() => {
       const el = scrollRef.current?.querySelector<HTMLElement>(`[data-wf-idx="${idx}"]`);
@@ -791,7 +818,7 @@ export function ReaderOverlay({
         return;
       }
       setActiveIdx(i);
-      setPageIdx(Math.floor(i / settings.pagedSize));
+      setPageIdx(findPageForSentence(smartPagesRef.current, i));
       if (settings.readingMode === 'spotlight') keepActiveInGoldenBand(i);
 
       window.speechSynthesis.cancel();
@@ -815,7 +842,7 @@ export function ReaderOverlay({
     );
     if (idx !== -1) {
       setActiveIdx(idx);
-      setPageIdx(Math.floor(idx / settings.pagedSize));
+      setPageIdx(findPageForSentence(smartPagesRef.current, idx));
       programmaticScrollUntilRef.current = performance.now() + 650;
       window.setTimeout(() => {
         const el = scrollRef.current?.querySelector<HTMLElement>(`[data-wf-idx="${idx}"]`);
@@ -946,8 +973,7 @@ export function ReaderOverlay({
           e.preventDefault();
           e.stopPropagation();
           if (pageIdx < totalPages - 1) {
-            setPageIdx(pageIdx + 1);
-            setActiveIdx((pageIdx + 1) * settings.pagedSize);
+            turnToPage(pageIdx + 1);
           } else {
             showExplainToast(onNavigate('next').hint);
           }
@@ -957,8 +983,7 @@ export function ReaderOverlay({
           e.preventDefault();
           e.stopPropagation();
           if (pageIdx > 0) {
-            setPageIdx(pageIdx - 1);
-            setActiveIdx((pageIdx - 1) * settings.pagedSize);
+            turnToPage(pageIdx - 1);
           } else {
             showExplainToast(onNavigate('prev').hint);
           }
@@ -975,7 +1000,13 @@ export function ReaderOverlay({
       }
 
       if (settings.readingMode === 'paged') {
-        if (e.key === 'ArrowRight' || e.code === 'Space') {
+        if (
+          e.key === 'ArrowRight' ||
+          e.code === 'Space' ||
+          e.key === 'ArrowDown' ||
+          e.key === 'j' ||
+          e.key === 'J'
+        ) {
           e.preventDefault();
           e.stopPropagation();
           if (settings.zenMode) {
@@ -983,14 +1014,17 @@ export function ReaderOverlay({
             setZenPeekBottom(false);
           }
           if (pageIdx < totalPages - 1) {
-            const nextP = pageIdx + 1;
-            setPageIdx(nextP);
-            setActiveIdx(nextP * settings.pagedSize);
+            turnToPage(pageIdx + 1);
           } else {
             const res = onNavigate('next');
             showExplainToast(res.hint);
           }
-        } else if (e.key === 'ArrowLeft') {
+        } else if (
+          e.key === 'ArrowLeft' ||
+          e.key === 'ArrowUp' ||
+          e.key === 'k' ||
+          e.key === 'K'
+        ) {
           e.preventDefault();
           e.stopPropagation();
           if (settings.zenMode) {
@@ -998,9 +1032,7 @@ export function ReaderOverlay({
             setZenPeekBottom(false);
           }
           if (pageIdx > 0) {
-            const prevP = pageIdx - 1;
-            setPageIdx(prevP);
-            setActiveIdx(prevP * settings.pagedSize);
+            turnToPage(pageIdx - 1);
           } else {
             const res = onNavigate('prev');
             showExplainToast(res.hint);
@@ -1590,9 +1622,8 @@ export function ReaderOverlay({
           <RollingBlindStage
             chapterKey={chapter.chapterKey}
             sentences={sentences}
+            pages={smartPages}
             pageIdx={pageIdx}
-            pagedSize={settings.pagedSize}
-            totalPages={totalPages}
             paused={blindPaused}
             suspended={Boolean(drawerOpen || catalogOpen || notesOpen || selectionMenu || thoughtDraft)}
             zenMode={settings.zenMode}
@@ -1612,8 +1643,7 @@ export function ReaderOverlay({
             navPrevLabel={navPrevLabel}
             navNextLabel={navNextLabel}
             onPageAdvance={(nextP) => {
-              setPageIdx(nextP);
-              setActiveIdx(nextP * settings.pagedSize);
+              turnToPage(nextP);
             }}
             onTogglePause={() =>
               setBlindPaused((p) => {
@@ -1767,11 +1797,12 @@ export function ReaderOverlay({
             );
           })()
         ) : settings.readingMode === 'paged' ? (
-          /* ===== 视图 2：静态纸书分页（整页绝对静止 + 鼠标柔光） ===== */
+          /* ===== 视图 2：静态纸书分页（整页绝对静止 + 智能字量切页 + 鼠标柔光） ===== */
           (() => {
-            const safePage = Math.min(pageIdx, totalPages - 1);
-            const start = safePage * settings.pagedSize;
-            const slice = sentences.slice(start, start + settings.pagedSize);
+            const safePage = Math.max(0, Math.min(pageIdx, totalPages - 1));
+            const curRange = smartPages[safePage] ?? { start: 0, end: 0 };
+            const start = curRange.start;
+            const slice = sentences.slice(curRange.start, curRange.end);
             return (
               <div
                 class={`wf-content-column ${
@@ -1834,8 +1865,7 @@ export function ReaderOverlay({
                     style={{ borderColor: theme.border }}
                     onClick={() => {
                       if (safePage > 0) {
-                        setPageIdx(safePage - 1);
-                        setActiveIdx((safePage - 1) * settings.pagedSize);
+                        turnToPage(safePage - 1);
                       } else {
                         showExplainToast(onNavigate('prev').hint);
                       }
@@ -1851,8 +1881,7 @@ export function ReaderOverlay({
                     style={{ borderColor: theme.accent, color: theme.accent, fontWeight: 600 }}
                     onClick={() => {
                       if (safePage < totalPages - 1) {
-                        setPageIdx(safePage + 1);
-                        setActiveIdx((safePage + 1) * settings.pagedSize);
+                        turnToPage(safePage + 1);
                       } else {
                         showExplainToast(onNavigate('next').hint);
                       }

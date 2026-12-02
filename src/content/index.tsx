@@ -28,9 +28,12 @@ function App({ adapter }: { adapter: WeReadAdapter }) {
   const [popularHighlights, setPopularHighlights] = useState<PopularHighlight[]>([]);
   const [reviews, setReviews] = useState<BookReviewNote[]>([]);
 
-  const refreshChapter = () => {
+  const refreshChapter = (forceHydrate = false) => {
     adapter.requestMetaFromMain();
     setChapter(adapter.extractCurrentChapter());
+    if (forceHydrate) {
+      adapter.hydrateCurrentScrollChapter(true);
+    }
   };
 
   const refreshNotes = async () => {
@@ -127,8 +130,11 @@ function App({ adapter }: { adapter: WeReadAdapter }) {
   useEffect(() => {
     if (open) {
       refreshNotes();
+      adapter.hydrateCurrentScrollChapter(false);
+    } else {
+      adapter.cancelHydration();
     }
-  }, [open, chapter.chapterKey, bookMeta.bookId]);
+  }, [open, chapter.chapterTitle, chapter.chapterKey, bookMeta.bookId]);
 
   const handleSettingsChange = (next: UserSettings) => {
     setSettings(next);
@@ -162,7 +168,7 @@ function App({ adapter }: { adapter: WeReadAdapter }) {
       popularHighlights={popularHighlights}
       reviews={reviews}
       onSettingsChange={handleSettingsChange}
-      onRefresh={refreshChapter}
+      onRefresh={() => refreshChapter(true)}
       onRefreshNotes={refreshNotes}
       onAddBookmark={async (text: string, style: UnderlineStyle) => {
         const res = await adapter.addBookmark(chapter.chapterKey, text, style);

@@ -33,6 +33,17 @@ import {
  */
 export class WeReadAdapter {
   private canvasStore = new Map<string, CanvasGlyphRecord[]>();
+  /** 竖向滚动模式下按文档纵坐标归档当前章全部 Canvas 切片，防止懒渲染/虚拟卸载丢内容 */
+  private scrollCanvasSlices: Array<{
+    docTop: number;
+    docLeft: number;
+    canvasId: string;
+    glyphs: CanvasGlyphRecord[];
+  }> = [];
+  private scrollArchiveScope = '';
+  private hydratedScopes = new Set<string>();
+  private hydrationToken = 0;
+  private hydrating = false;
   private changeListeners = new Set<() => void>();
   private metaListeners = new Set<(meta: WeReadBookMeta) => void>();
   private notesListeners = new Set<() => void>();
@@ -62,12 +73,173 @@ export class WeReadAdapter {
   }
 
   public destroy() {
+    this.cancelHydration();
     window.removeEventListener('message', this.handleWindowMessage);
     this.observer?.disconnect();
     if (this.notifyTimer !== null) {
       window.clearTimeout(this.notifyTimer);
     }
     this.clearNavPolls();
+  }
+
+  private getCurrentChapterScope(): string {
+    return `${location.pathname}::${this.getChapterTitle()}`;
+  }
+
+  private ensureScrollArchiveScope(): string {
+    const scope = this.getCurrentChapterScope();
+    if (this.scrollArchiveScope !== scope) {
+      this.scrollArchiveScope = scope;
+      this.scrollCanvasSlices = [];
+    }
+    return scope;
+  }
+
+  private upsertScrollCanvasSlice(canvasId: string, glyphs: CanvasGlyphRecord[]) {
+    if (glyphs.length === 0) return;
+    if (this.detectLayoutMode() !== 'scroll') return;
+    this.ensureScrollArchiveScope();
+
+    const sample = glyphs[0];
+    let docTop = typeof sample.canvasDocTop === 'number' ? sample.canvasDocTop : NaN;
+    let docLeft = typeof sample.canvasDocLeft === 'number' ? sample.canvasDocLeft : 0;
+    if (!Number.isFinite(docTop)) {
+      const el = document.querySelector<HTMLCanvasElement>(`canvas[data-wf-cid="${canvasId}"]`);
+      if (el) {
+        const r = el.getBoundingClientRect();
+        docTop = Math.round(r.top + window.scrollY);
+        docLeft = Math.round(r.left + window.scrollX);
+      } else {
+        docTop = this.scrollCanvasSlices.length * 1000;
+      }
+    }
+
+    // 同一文档纵坐标区域（±60px）内的重绘直接覆盖，绝不重复叠加；不同纵坐标切片按位置持久化保留
+    const existingIdx = this.scrollCanvasSlices.findIndex(
+      (s) => Math.abs(s.docTop - docTop) <= 60 && Math.abs(s.docLeft - docLeft) <= 60
+    );
+    const snapshot = [...glyphs];
+    if (existingIdx !== -1) {
+      this.scrollCanvasSlices[existingIdx] = {
+        docTop,
+        docLeft,
+        canvasId,
+        glyphs: snapshot,
+      };
+    } else {
+      this.scrollCanvasSlices.push({
+        docTop,
+        docLeft,
+        canvasId,
+        glyphs: snapshot,
+      });
+    }
+  }
+
+  public cancelHydration() {
+    this.hydrationToken++;
+    this.hydrating = false;
+  }
+
+  public resetChapterCanvasCache() {
+    this.cancelHydration();
+    this.scrollCanvasSlices = [];
+    this.scrollArchiveScope = '';
+    this.hydratedScopes.clear();
+  }
+
+  /**
+   * 上下滚动 Canvas 章节自动补全：
+   * 微信读书在竖向滚动模式下往往只绘制当前视口附近 1~2 屏 Canvas，
+   * 进入沉浸浮层后在遮罩背后轻步预滚当前章（绝不越过章节底栏触发自动跳章），
+   * 让本章所有懒渲染画布一次绘全，彻底解决「静态分页翻 2~3 页就提示下一章」的问题。
+   */
+  public async hydrateCurrentScrollChapter(force = false): Promise<void> {
+    if (this.detectLayoutMode() !== 'scroll') return;
+    // DOM 渲染书籍已直接包含整章节点，无需预滚
+    const domBlocks = extractBlocksFromDom(document);
+    if (domBlocks && domBlocks.length > 0) return;
+
+    const scope = this.ensureScrollArchiveScope();
+    if (!force && (this.hydratedScopes.has(scope) || this.hydrating)) return;
+
+    const scrollEl = document.scrollingElement || document.documentElement;
+    const viewportH = window.innerHeight || 800;
+    const maxScroll = Math.max(0, scrollEl.scrollHeight - viewportH);
+    if (maxScroll < 140) {
+      this.hydratedScopes.add(scope);
+      return;
+    }
+
+    const token = ++this.hydrationToken;
+    this.hydrating = true;
+    const savedY = window.scrollY;
+
+    // 计算安全停驻底线：停在 .readerFooter 之前，绝不意外触发原生触底自动跳章
+    const footerEl = document.querySelector<HTMLElement>('.readerFooter, .readerFooter_button');
+    let stopY = Math.max(0, maxScroll - 140);
+    if (footerEl) {
+      const footerDocTop = Math.round(footerEl.getBoundingClientRect().top + window.scrollY);
+      stopY = Math.min(stopY, Math.max(0, footerDocTop - Math.round(viewportH * 0.45)));
+    }
+
+    const step = Math.max(420, Math.round(viewportH * 0.76));
+    const maxSteps = 34;
+
+    const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
+
+    try {
+      // 先确保顶部区域已归档（若用户刚从中部打开，也补抓章首）
+      const startPositions: number[] = [];
+      if (savedY > step) {
+        for (let y = 0; y < savedY && startPositions.length < 12; y += step) {
+          startPositions.push(y);
+        }
+      }
+      for (
+        let y = Math.max(savedY + step, step);
+        y <= stopY && startPositions.length < maxSteps;
+        y += step
+      ) {
+        startPositions.push(y);
+      }
+      if (stopY > savedY && (startPositions.length === 0 || startPositions[startPositions.length - 1] < stopY - 80)) {
+        startPositions.push(stopY);
+      }
+
+      for (const y of startPositions) {
+        if (token !== this.hydrationToken) return;
+        if (this.getCurrentChapterScope() !== scope) return;
+
+        window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });
+        await sleep(135);
+
+        // 动态追踪页面增高（部分章节在滚动中才撑开总高度）
+        const nextMax = Math.max(0, (document.scrollingElement || document.documentElement).scrollHeight - viewportH);
+        if (nextMax > maxScroll + step && startPositions.length < maxSteps) {
+          const extraStop = Math.max(0, nextMax - 140);
+          const lastQueued = startPositions[startPositions.length - 1] ?? y;
+          if (extraStop > lastQueued + step * 0.5) {
+            startPositions.push(Math.min(extraStop, lastQueued + step));
+          }
+        }
+      }
+
+      if (token !== this.hydrationToken) return;
+      if (this.getCurrentChapterScope() !== scope) return;
+
+      // 等待最后一批 60ms glyph batch 落袋，然后静默恢复原版滚动位置
+      await sleep(120);
+      if (token !== this.hydrationToken) return;
+
+      window.scrollTo({ top: savedY, behavior: 'instant' as ScrollBehavior });
+      this.hydratedScopes.add(scope);
+      this.scheduleNotify(60);
+    } finally {
+      if (token === this.hydrationToken) {
+        this.hydrating = false;
+      }
+    }
   }
 
   public onContentUpdated(cb: () => void): () => void {
@@ -159,6 +331,7 @@ export class WeReadAdapter {
 
     if (msg.type === 'GLYPHS_BATCH' && Array.isArray(msg.glyphs)) {
       const glyphs = msg.glyphs as CanvasGlyphRecord[];
+      const touchedIds = new Set<string>();
       for (const g of glyphs) {
         let list = this.canvasStore.get(g.canvasId);
         if (!list) {
@@ -166,8 +339,15 @@ export class WeReadAdapter {
           this.canvasStore.set(g.canvasId, list);
         }
         list.push(g);
+        touchedIds.add(g.canvasId);
       }
-      this.scheduleNotify(260);
+      for (const cid of touchedIds) {
+        const list = this.canvasStore.get(cid);
+        if (list && list.length > 0) {
+          this.upsertScrollCanvasSlice(cid, list);
+        }
+      }
+      this.scheduleNotify(220);
     }
   };
 
@@ -280,6 +460,7 @@ export class WeReadAdapter {
   }
 
   private extractFromActiveCanvases(): ExtractedBlock[] {
+    const layoutMode = this.detectLayoutMode();
     const canvases = Array.from(document.querySelectorAll<HTMLCanvasElement>('canvas[data-wf-cid]'));
     const activeCanvases = canvases
       .map((el) => ({
@@ -294,6 +475,30 @@ export class WeReadAdapter {
         }
         return a.rect.left - b.rect.left;
       });
+
+    // 竖向滚动模式：合并活跃画布并从当前章纵坐标归档按从上到下还原完整章节
+    if (layoutMode === 'scroll') {
+      this.ensureScrollArchiveScope();
+      for (const item of activeCanvases) {
+        const glyphs = this.canvasStore.get(item.cid);
+        if (glyphs && glyphs.length > 0) {
+          const docTop = Math.round(item.rect.top + window.scrollY);
+          const docLeft = Math.round(item.rect.left + window.scrollX);
+          const patched = glyphs.map((g) =>
+            typeof g.canvasDocTop === 'number' ? g : { ...g, canvasDocTop: docTop, canvasDocLeft: docLeft }
+          );
+          this.upsertScrollCanvasSlice(item.cid, patched);
+        }
+      }
+
+      if (this.scrollCanvasSlices.length > 0) {
+        const sortedSlices = [...this.scrollCanvasSlices].sort((a, b) => {
+          if (Math.abs(a.docTop - b.docTop) > 30) return a.docTop - b.docTop;
+          return a.docLeft - b.docLeft;
+        });
+        return rebuildBlocksFromCanvases(sortedSlices.map((s) => s.glyphs));
+      }
+    }
 
     const orderedGlyphGroups: CanvasGlyphRecord[][] = [];
     for (const item of activeCanvases) {
@@ -491,6 +696,7 @@ export class WeReadAdapter {
    * 在浮层中直接跳转微信读书目录章节
    */
   public jumpToChapter(item: ChapterCatalogItem): { ok: boolean; hint: string } {
+    this.resetChapterCanvasCache();
     // 1. 尝试直接点原版目录里对应的顶层章节条目（若目录未展开，先触发目录按钮）
     const clickMatchingDomItem = (): boolean => {
       const match = findMatchingCatalogDomItem(document, item);
@@ -608,6 +814,7 @@ export class WeReadAdapter {
   public navigate(direction: 'next' | 'prev'): { ok: boolean; hint: string } {
     const beforeKey = this.extractCurrentChapter().chapterKey;
     const layoutMode = this.detectLayoutMode();
+    this.resetChapterCanvasCache();
     const isInsideOurOverlay = (el: Element) => el.closest('#weread-flow-shadow-host') !== null;
 
     if (layoutMode === 'horizontal') {
