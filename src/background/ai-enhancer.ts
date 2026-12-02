@@ -7,9 +7,13 @@ import type {
 
 const DB_NAME = 'weread_flow_companion_v4';
 const STORE_NAME = 'chapter_companion';
+const LLM_TIMEOUT_MS = 30_000;
+
+let cacheDbPromise: Promise<IDBDatabase> | null = null;
 
 function openCacheDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (cacheDbPromise) return cacheDbPromise;
+  cacheDbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -17,9 +21,34 @@ function openCacheDb(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_NAME, { keyPath: 'cacheKey' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        cacheDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      cacheDbPromise = null;
+      reject(req.error);
+    };
   });
+  return cacheDbPromise;
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = LLM_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(`AI 接口响应超时（${Math.round(timeoutMs / 1000)} 秒），请检查网络或更换模型`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function getCache<T>(cacheKey: string): Promise<T | null> {
@@ -118,7 +147,7 @@ async function callLLM(
   if (ai.provider === 'gemini') {
     if (!apiKey) throw new Error('请填写 Gemini API Key');
     const endpoint = `${baseUrl || 'https://generativelanguage.googleapis.com'}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(endpoint, {
+    const res = await fetchWithTimeout(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -144,7 +173,7 @@ async function callLLM(
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
-  const res = await fetch(endpoint, {
+  const res = await fetchWithTimeout(endpoint, {
     method: 'POST',
     headers,
     body: JSON.stringify({

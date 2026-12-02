@@ -2,6 +2,16 @@
 
 All notable changes to **WeRead Flow（阅息）** are documented in this file.
 
+## [5.1.0] - 2026-12-02
+### Optimized & Fixed
+- **系统性性能与内存治理**：
+  - `MutationObserver` 增加 120ms 合并节流并跳过自身 Shadow Host 变动，大幅降低长章阅读 CPU 占用；
+  - 消除 `index.tsx` 与 `ReaderOverlay.tsx` 的全局事件监听重复解绑/重绑（`openRef` + 单次捕获 `keydown`）；
+  - 为 `ai-enhancer.ts`、`font-manager.ts`、`bg-manager.ts` 实现 IndexedDB 单例连接复用，并去重导入字体 `FontFace` 注册；
+  - 切章时自动回收已卸载旧画布缓存（`pruneDetachedCanvases`），并给 AI 接口请求加上 30 秒 `AbortController` 超时保护。
+- **修复长 Canvas 章节「断点续读」被提前截断覆盖的隐蔽 Bug**：进入未完全补全的章节时先暂存真实断点、暂缓写盘，待后台画布补齐后精准归位至上次停下的句子。
+- **长书目录与金句跳转升级**：打开全书目录自动居中定位当前所在章，超过 8 章自动展示实时章节搜索框；点击「金句笺」中其他章节的金句可直接自动跳转至目标章节；静态分页底栏在后台补全期间给出柔和的「正在补全本章…」状态提示。
+
 ## [5.0.3] - 2026-12-02
 ### Optimized
 - **大幅提速静态分页跨章切换（第 14 页 → 下一章秒开第 1 页）**：

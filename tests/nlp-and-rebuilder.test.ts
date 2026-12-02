@@ -461,5 +461,8 @@ describe('v4.2 温润视线波纹与黄金上 1/3 视线托举 (#9)', () => {
     const headingPage = findPageForSentence(pages, 3);
     expect(pages[headingPage].start).toBeLessThanOrEqual(3);
     expect(pages[headingPage].end).toBeGreaterThan(3);
+    // 越界索引安全钳位
+    expect(findPageForSentence(pages, 999)).toBe(pages.length - 1);
+    expect(findPageForSentence([], 5)).toBe(0);
   });
 });

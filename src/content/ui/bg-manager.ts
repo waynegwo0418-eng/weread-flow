@@ -8,8 +8,11 @@ export interface CustomBgRecord {
   updatedAt: number;
 }
 
+let bgDbPromise: Promise<IDBDatabase> | null = null;
+
 function openBgDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (bgDbPromise) return bgDbPromise;
+  bgDbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(BG_DB_NAME, 1);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -17,9 +20,19 @@ function openBgDb(): Promise<IDBDatabase> {
         db.createObjectStore(BG_STORE);
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        bgDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      bgDbPromise = null;
+      reject(req.error);
+    };
   });
+  return bgDbPromise;
 }
 
 export async function loadCustomBackground(): Promise<CustomBgRecord | null> {

@@ -50,8 +50,12 @@ export const GUARANTEED_FONTS: GuaranteedFontOption[] = [
   },
 ];
 
+let fontDbPromise: Promise<IDBDatabase> | null = null;
+const registeredFontIds = new Set<string>();
+
 function openFontDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (fontDbPromise) return fontDbPromise;
+  fontDbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(FONT_DB_NAME, 1);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -59,15 +63,27 @@ function openFontDb(): Promise<IDBDatabase> {
         db.createObjectStore(FONT_STORE, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        fontDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      fontDbPromise = null;
+      reject(req.error);
+    };
   });
+  return fontDbPromise;
 }
 
 async function registerFontFace(familyName: string, buffer: ArrayBuffer): Promise<void> {
+  if (registeredFontIds.has(familyName)) return;
   const face = new FontFace(familyName, buffer);
   const loaded = await face.load();
   document.fonts.add(loaded);
+  registeredFontIds.add(familyName);
 }
 
 export async function importLocalFontFile(file: File): Promise<ImportedFontRecord> {

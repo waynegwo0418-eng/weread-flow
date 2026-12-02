@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { loadSettings, saveSettings, subscribeSettings } from '../shared/storage';
 import {
   DEFAULT_SETTINGS,
@@ -21,6 +21,9 @@ const ROOT_ID = 'weread-flow-shadow-host';
 
 function App({ adapter }: { adapter: WeReadAdapter }) {
   const [open, setOpen] = useState(false);
+  const openRef = useRef(false);
+  openRef.current = open;
+  const [hydrating, setHydrating] = useState(false);
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [chapter, setChapter] = useState<ExtractedChapter>(() => adapter.extractCurrentChapter());
   const [bookMeta, setBookMeta] = useState<WeReadBookMeta>(() => adapter.getBookMeta());
@@ -54,6 +57,9 @@ function App({ adapter }: { adapter: WeReadAdapter }) {
     });
     const unsubNotes = adapter.onNotesUpdated(() => {
       refreshNotes();
+    });
+    const unsubHydration = adapter.onHydrationChange((state) => {
+      setHydrating(state);
     });
 
     const onGlobalKey = (e: KeyboardEvent) => {
@@ -92,7 +98,7 @@ function App({ adapter }: { adapter: WeReadAdapter }) {
         const cur = adapter.extractCurrentChapter();
         sendResponse({
           ok: true,
-          open,
+          open: openRef.current,
           bookTitle: cur.bookTitle,
           chapterTitle: cur.chapterTitle,
           source: cur.source,
@@ -122,10 +128,11 @@ function App({ adapter }: { adapter: WeReadAdapter }) {
       unsubContent();
       unsubMeta();
       unsubNotes();
+      unsubHydration();
       window.removeEventListener('keydown', onGlobalKey, true);
       chrome.runtime.onMessage.removeListener(onMessage);
     };
-  }, [adapter, open]);
+  }, [adapter]);
 
   useEffect(() => {
     if (open) {
@@ -163,6 +170,7 @@ function App({ adapter }: { adapter: WeReadAdapter }) {
       chapter={chapter}
       bookMeta={bookMeta}
       chapters={adapter.getCatalogChapters()}
+      hydrating={hydrating}
       settings={settings}
       bookmarks={bookmarks}
       popularHighlights={popularHighlights}

@@ -1,6 +1,6 @@
 {
   "name": "weread-flow",
-  "version": "5.0.3",
+  "version": "5.1.0",
   "description": "WeRead Flow（阅息）— 微信读书网页版沉浸阅读助手 Chrome 插件",
   "type": "module",
   "scripts": {

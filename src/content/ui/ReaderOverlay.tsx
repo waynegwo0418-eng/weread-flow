@@ -68,6 +68,7 @@ interface ReaderOverlayProps {
   chapter: ExtractedChapter;
   bookMeta: WeReadBookMeta;
   chapters: ChapterCatalogItem[];
+  hydrating?: boolean;
   settings: UserSettings;
   bookmarks: UserBookmark[];
   popularHighlights: PopularHighlight[];
@@ -102,6 +103,7 @@ export function ReaderOverlay({
   chapter,
   bookMeta,
   chapters,
+  hydrating = false,
   settings,
   bookmarks,
   popularHighlights,
@@ -164,6 +166,9 @@ export function ReaderOverlay({
   const lastCompanionReqRef = useRef<string>('');
   const companionReqSeqRef = useRef<number>(0);
   const speakingRef = useRef<boolean>(false);
+  /** 断点续读等待队列：若打开长 Canvas 章节时整章尚未补全，先暂存真实断点待补全后精准归位，绝不被截断覆盖 */
+  const pendingResumeRef = useRef<{ chapterKey: string; targetIdx: number; expiresAt: number } | null>(null);
+  const baseSentencesLenRef = useRef<number>(0);
 
   activeIdxRef.current = activeIdx;
   chapterKeyRef.current = chapter.chapterKey;
@@ -406,6 +411,7 @@ export function ReaderOverlay({
   }, [baseSentences, bookmarks, popularHighlights, reviews, companionData]);
 
   const totalCount = sentences.length;
+  baseSentencesLenRef.current = baseSentences.length;
   const smartPages = useMemo(
     () => buildSmartPages(sentences, settings.pagedSize),
     [sentences, settings.pagedSize]
@@ -415,6 +421,7 @@ export function ReaderOverlay({
   const totalPages = Math.max(1, smartPages.length);
 
   const turnToPage = useCallback((nextP: number) => {
+    pendingResumeRef.current = null;
     const pages = smartPagesRef.current;
     const clampedPage = Math.max(0, Math.min(nextP, Math.max(0, pages.length - 1)));
     const pageStart = pages[clampedPage]?.start ?? 0;
@@ -457,13 +464,26 @@ export function ReaderOverlay({
       showExplainToast(`已切换至：${chapter.chapterTitle}`, 2000);
     }
 
-    loadSentenceProgress(chapter.chapterKey).then((savedIdx) => {
-      const clamped = Math.max(0, Math.min(savedIdx, Math.max(0, baseSentences.length - 1)));
+    const reqChapterKey = chapter.chapterKey;
+    pendingResumeRef.current = null;
+
+    loadSentenceProgress(reqChapterKey).then((savedIdx) => {
+      if (chapterKeyRef.current !== reqChapterKey) return;
+      const curLen = baseSentencesLenRef.current;
+      // 若长 Canvas 章节还在后台补全中，先暂存真实断点待整章补齐后归位，绝不把旧断点截断覆盖
+      if (savedIdx > Math.max(0, curLen - 1)) {
+        pendingResumeRef.current = {
+          chapterKey: reqChapterKey,
+          targetIdx: savedIdx,
+          expiresAt: performance.now() + 4500,
+        };
+      }
+      const clamped = Math.max(0, Math.min(savedIdx, Math.max(0, curLen - 1)));
       setActiveIdx(clamped);
       setPageIdx(findPageForSentence(smartPagesRef.current, clamped));
       programmaticScrollUntilRef.current = performance.now() + 750;
 
-      if (clamped > 0) {
+      if (clamped > 0 && settings.readingMode !== 'paged') {
         // #1 真·断点续读：等两帧 DOM 渲染完成，精准将上次读到的那一句锚定在屏幕上 1/3 黄金视线处
         window.requestAnimationFrame(() => {
           window.requestAnimationFrame(() => {
@@ -477,7 +497,7 @@ export function ReaderOverlay({
                 root.scrollTop + (elRect.top - rootRect.top) - rootRect.height * 0.34
               );
               root.scrollTo({ top: targetTop, behavior: 'instant' as ScrollBehavior });
-              if (!changed && clamped > 2) {
+              if (!changed && clamped > 2 && !pendingResumeRef.current) {
                 showExplainToast('已自动回到上次读到的位置', 1800);
               }
             }
@@ -489,9 +509,53 @@ export function ReaderOverlay({
     });
   }, [chapter.chapterKey]);
 
+  // 后台 Canvas 画布补全到位后，自动完成尚未落位的断点续读
+  useEffect(() => {
+    const pending = pendingResumeRef.current;
+    if (!pending || pending.chapterKey !== chapter.chapterKey) return;
+    if (performance.now() > pending.expiresAt) {
+      pendingResumeRef.current = null;
+      return;
+    }
+    if (sentences.length > pending.targetIdx) {
+      const target = pending.targetIdx;
+      pendingResumeRef.current = null;
+      setActiveIdx(target);
+      setPageIdx(findPageForSentence(smartPagesRef.current, target));
+      programmaticScrollUntilRef.current = performance.now() + 700;
+      if (settings.readingMode !== 'paged') {
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            const root = scrollRef.current;
+            const el = root?.querySelector<HTMLElement>(`[data-wf-idx="${target}"]`);
+            if (root && el) {
+              const rootRect = root.getBoundingClientRect();
+              const elRect = el.getBoundingClientRect();
+              const targetTop = Math.max(
+                0,
+                root.scrollTop + (elRect.top - rootRect.top) - rootRect.height * 0.34
+              );
+              root.scrollTo({ top: targetTop, behavior: 'instant' as ScrollBehavior });
+            }
+          });
+        });
+      } else {
+        scrollRef.current?.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      }
+      if (target > 2) {
+        showExplainToast('已自动回到上次读到的位置', 1800);
+      }
+    }
+  }, [sentences.length, chapter.chapterKey, settings.readingMode]);
+
   // #2 防抖写盘（800ms）：滚轮高速追焦时零磁盘 IO 卡顿，停下后稳稳保存断点
   useEffect(() => {
     if (!chapter.chapterKey || totalCount === 0) return;
+    // 若正在等待长章补全以恢复更靠后的真实断点，暂不覆写磁盘
+    const pending = pendingResumeRef.current;
+    if (pending && pending.chapterKey === chapter.chapterKey && performance.now() < pending.expiresAt) {
+      return;
+    }
     if (saveProgressTimerRef.current !== null) {
       window.clearTimeout(saveProgressTimerRef.current);
     }
@@ -758,7 +822,10 @@ export function ReaderOverlay({
   requestExplainRef.current = requestOnDemandExplain;
   const toggleQuoteRef = useRef(toggleQuoteAtIndex);
   toggleQuoteRef.current = toggleQuoteAtIndex;
-  const handleSelectSentence = useCallback((i: number) => setActiveIdx(i), []);
+  const handleSelectSentence = useCallback((i: number) => {
+    pendingResumeRef.current = null;
+    setActiveIdx(i);
+  }, []);
   const handleHoverSentence = useCallback((i: number) => setHoveredIdx(i), []);
   const handleOpenNotesDrawer = useCallback(() => setNotesOpen(true), []);
   const handleToggleQuoteCb = useCallback((i: number) => {
@@ -859,11 +926,12 @@ export function ReaderOverlay({
     speakAt(activeIdx);
   };
 
-  const locatePhraseInOverlay = (phrase: string) => {
+  const locatePhraseInOverlay = (phrase: string, sourceChapterTitle?: string) => {
     const idx = sentences.findIndex(
       (s) => s.type === 'sentence' && findOverlapRangeInSentence(s.text, phrase) !== null
     );
     if (idx !== -1) {
+      pendingResumeRef.current = null;
       setActiveIdx(idx);
       setPageIdx(findPageForSentence(smartPagesRef.current, idx));
       programmaticScrollUntilRef.current = performance.now() + 650;
@@ -871,8 +939,16 @@ export function ReaderOverlay({
         const el = scrollRef.current?.querySelector<HTMLElement>(`[data-wf-idx="${idx}"]`);
         el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }, 60);
+    } else if (sourceChapterTitle && sourceChapterTitle !== chapter.chapterTitle) {
+      const targetCh = chapters.find((c) => c.title.trim() === sourceChapterTitle.trim());
+      if (targetCh) {
+        showExplainToast(`正在前往「${targetCh.title}」查看该条金句…`, 2200);
+        onJumpChapter(targetCh);
+      } else {
+        showExplainToast(`该条记录位于「${sourceChapterTitle}」，可从目录跳转`);
+      }
     } else {
-      showExplainToast('该条划线位于其他章节');
+      showExplainToast('该条记录位于其他章节，可从目录跳转');
     }
   };
 
@@ -926,9 +1002,9 @@ export function ReaderOverlay({
     showExplainToast(res.synced ? '想法已发布并同步至微信读书' : '想法已保存至本地笔记');
   };
 
-  // 键盘交互：静态分页 ←/→ 翻页，三句窗/聚光灯空格步进
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
+  // 键盘交互：静态分页 ←/→/J/K/空格 翻页，三句窗/聚光灯空格步进（单次绑定 + ref 零抖动）
+  const onKeyDownRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  onKeyDownRef.current = (e: KeyboardEvent) => {
       // 绝不拦截由 adapter 派发给微信读书原页的合成翻页键事件
       if (!e.isTrusted) return;
 
@@ -1113,24 +1189,13 @@ export function ReaderOverlay({
           showExplainToast(res.hint);
         }
       }
-    };
+  };
 
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [
-    settings,
-    drawerOpen,
-    catalogOpen,
-    notesOpen,
-    selectionMenu,
-    thoughtDraft,
-    activeIdx,
-    pageIdx,
-    totalCount,
-    totalPages,
-    blindActive,
-    chapterSwitching,
-  ]);
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => onKeyDownRef.current(e);
+    window.addEventListener('keydown', listener, true);
+    return () => window.removeEventListener('keydown', listener, true);
+  }, []);
 
   const progressRatio =
     totalCount > 0
@@ -1897,7 +1962,7 @@ export function ReaderOverlay({
                     ← {safePage > 0 ? '上一页' : chapterSwitching === 'prev' ? '加载中…' : navPrevLabel}
                   </button>
                   <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                    第 {safePage + 1} / {totalPages} 页 · 画面静止不滚动
+                    第 {safePage + 1} / {totalPages} 页 · {hydrating ? '正在补全本章…' : '画面静止不滚动'}
                   </span>
                   <button
                     class="wf-btn"

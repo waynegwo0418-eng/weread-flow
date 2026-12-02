@@ -45,9 +45,11 @@ export class WeReadAdapter {
   private hydrationToken = 0;
   private hydrating = false;
   private awaitingChapterNav = false;
+  private observerTimer: number | null = null;
   private changeListeners = new Set<() => void>();
   private metaListeners = new Set<(meta: WeReadBookMeta) => void>();
   private notesListeners = new Set<() => void>();
+  private hydrationListeners = new Set<(hydrating: boolean) => void>();
   private notifyTimer: number | null = null;
   private observer: MutationObserver | null = null;
   private lastSignature = '';
@@ -77,10 +79,25 @@ export class WeReadAdapter {
     this.cancelHydration();
     window.removeEventListener('message', this.handleWindowMessage);
     this.observer?.disconnect();
+    if (this.observerTimer !== null) {
+      window.clearTimeout(this.observerTimer);
+      this.observerTimer = null;
+    }
     if (this.notifyTimer !== null) {
       window.clearTimeout(this.notifyTimer);
     }
     this.clearNavPolls();
+  }
+
+  private setHydratingState(next: boolean) {
+    if (this.hydrating === next) return;
+    this.hydrating = next;
+    this.hydrationListeners.forEach((cb) => cb(next));
+  }
+
+  public onHydrationChange(cb: (hydrating: boolean) => void): () => void {
+    this.hydrationListeners.add(cb);
+    return () => this.hydrationListeners.delete(cb);
   }
 
   private getCurrentChapterScope(): string {
@@ -92,6 +109,8 @@ export class WeReadAdapter {
     if (this.scrollArchiveScope !== scope) {
       this.scrollArchiveScope = scope;
       this.scrollCanvasSlices = [];
+      // 切章时自动清理已卸载的旧画布字形缓存，长时间连续阅读内存始终平稳
+      this.pruneDetachedCanvases();
     }
     return scope;
   }
@@ -139,7 +158,7 @@ export class WeReadAdapter {
 
   public cancelHydration() {
     this.hydrationToken++;
-    this.hydrating = false;
+    this.setHydratingState(false);
   }
 
   public resetChapterCanvasCache() {
@@ -173,7 +192,7 @@ export class WeReadAdapter {
     }
 
     const token = ++this.hydrationToken;
-    this.hydrating = true;
+    this.setHydratingState(true);
     const savedY = window.scrollY;
 
     // 计算安全停驻底线：停在 .readerFooter 之前，绝不意外触发原生触底自动跳章
@@ -245,7 +264,7 @@ export class WeReadAdapter {
       this.scheduleNotify(40, true);
     } finally {
       if (token === this.hydrationToken) {
-        this.hydrating = false;
+        this.setHydratingState(false);
       }
     }
   }
@@ -410,21 +429,33 @@ export class WeReadAdapter {
   private startDomObserver() {
     const target = document.body;
     if (!target) return;
-    this.observer = new MutationObserver(() => {
-      const contentSample = (
-        document.querySelector('.renderTargetContent, .readerChapterContent, .wr_readerText')?.textContent || ''
-      )
-        .replace(/\s+/g, '')
-        .slice(0, 48);
-      const canvasIds = Array.from(document.querySelectorAll('canvas[data-wf-cid]'))
-        .map((c) => c.getAttribute('data-wf-cid'))
-        .join(',');
-      const sig = `${location.href}|${document.title}|${this.getChapterTitle()}|${canvasIds}|${contentSample}`;
-      if (sig !== this.lastSignature) {
-        this.lastSignature = sig;
-        this.requestMetaFromMain();
-        this.scheduleNotify(260);
-      }
+    this.observer = new MutationObserver((mutations) => {
+      // 跳过完全发生在自身 Shadow Host 节点上的变动
+      const hasExternalMutation = mutations.some((m) => {
+        const node = m.target;
+        return !(node instanceof Element && node.id === 'weread-flow-shadow-host');
+      });
+      if (!hasExternalMutation) return;
+
+      // 节流合并高频 DOM 变动，避免每次细微重绘都同步扫整页 DOM
+      if (this.observerTimer !== null) return;
+      this.observerTimer = window.setTimeout(() => {
+        this.observerTimer = null;
+        const contentSample = (
+          document.querySelector('.renderTargetContent, .readerChapterContent, .wr_readerText')?.textContent || ''
+        )
+          .replace(/\s+/g, '')
+          .slice(0, 48);
+        const canvasIds = Array.from(document.querySelectorAll('canvas[data-wf-cid]'))
+          .map((c) => c.getAttribute('data-wf-cid'))
+          .join(',');
+        const sig = `${location.href}|${document.title}|${this.getChapterTitle()}|${canvasIds}|${contentSample}`;
+        if (sig !== this.lastSignature) {
+          this.lastSignature = sig;
+          this.requestMetaFromMain();
+          this.scheduleNotify(180);
+        }
+      }, 120);
     });
     this.observer.observe(target, { childList: true, subtree: true, characterData: true });
   }

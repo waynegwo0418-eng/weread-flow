@@ -11,7 +11,7 @@ interface NotesDrawerProps {
   bookmarks: UserBookmark[];
   reviews: BookReviewNote[];
   popularHighlights: PopularHighlight[];
-  onLocateText: (phrase: string) => void;
+  onLocateText: (phrase: string, sourceChapterTitle?: string) => void;
   onDeleteQuote: (id: string) => void;
   onCopyFeedback: (msg: string) => void;
   onDeleteBookmark: (id: string) => void;
@@ -129,7 +129,7 @@ export function NotesDrawer({
                     borderLeft: `2.5px solid var(--wf-quote-seal, #B54534)`,
                   }}
                   onClick={() => {
-                    onLocateText(q.text);
+                    onLocateText(q.text, q.chapterTitle);
                     onClose();
                   }}
                 >
