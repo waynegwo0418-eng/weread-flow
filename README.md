@@ -11,7 +11,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Manifest-V3-244E61?style=flat-square" alt="Manifest V3" />
-  <img src="https://img.shields.io/badge/Version-5.0.0-966C36?style=flat-square" alt="Version 5.0.0" />
+  <img src="https://img.shields.io/badge/Version-5.1.0-966C36?style=flat-square" alt="Version 5.1.0" />
   <img src="https://img.shields.io/badge/Stack-Preact%20%2B%20TypeScript%20%2B%20esbuild-3A6B7C?style=flat-square" alt="Tech Stack" />
   <img src="https://img.shields.io/badge/License-MIT-6F6A61?style=flat-square" alt="MIT License" />
 </p>
@@ -131,8 +131,8 @@ npm run build
 | `[` / `]` | 卷帘阅读中实时调慢 / 调快语速（`180~680 字/分`） |
 | `S` / `双击句子` | **0.2 秒朱砂圈点收藏金句**（再次按下取消，自动归入「金句笺」） |
 | `滚轮 / 触控板` | 柔光聚光灯下自动追焦屏幕上 1/3 黄金线 |
-| `Space` / `↓` / `J` | 推进至下一句并平稳托举到黄金视线带（分页模式下为翻页） |
-| `↑` / `K` | 回到上一句 |
+| `Space` / `↓` / `J` | 推进至下一句并平稳托举到黄金视线带（静态分页模式下为下一页） |
+| `↑` / `K` | 回到上一句（静态分页模式下为上一页） |
 | `←` / `→` | 静态翻页，或切换上一章 / 下一章 |
 | `Esc` | 依次关闭弹窗/抽屉，或退出浮层返回微信读书原版 |
 
