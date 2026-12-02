@@ -15,6 +15,7 @@ import { rebuildBlocksFromCanvases, splitColumnsIfDoubleColumn } from '../src/co
 import { findOverlapRangeInSentence } from '../src/content/weread/notes-bridge';
 import { resolveFontFamily } from '../src/content/ui/font-manager';
 import {
+  computeCruiseDurationMs,
   computeGoldenBandScrollDelta,
   findSentenceAtGoldenLine,
   getWarmRippleOpacity,
@@ -307,5 +308,40 @@ describe('v4.2 温润视线波纹与黄金上 1/3 视线托举 (#9)', () => {
         ],
       })
     ).toBe(2);
+  });
+
+  it('v4.5 智能呼吸巡航时长：文言史料自动放慢、带书边眉批与换段自动多停、语速可调', () => {
+    const shortPlain = computeCruiseDurationMs({
+      text: '她点了点头。',
+      type: 'sentence',
+      cruiseWpm: 360,
+    });
+    const plainSameLen = computeCruiseDurationMs({
+      text: '今天下午天气非常暖和，大家都走出屋子去院子里晒太阳。',
+      type: 'sentence',
+      cruiseWpm: 360,
+    });
+    const denseHistory = computeCruiseDurationMs({
+      text: '弘光元年(1645)二月正式下诏“谥皇太子慈烺曰献愍”。',
+      type: 'sentence',
+      cruiseWpm: 360,
+    });
+    const withMarginAndBreak = computeCruiseDurationMs({
+      text: '今天下午天气非常暖和，大家都走出屋子去院子里晒太阳。',
+      type: 'sentence',
+      cruiseWpm: 360,
+      hasMarginNote: true,
+      nextIsNewParagraph: true,
+    });
+    const faster = computeCruiseDurationMs({
+      text: '今天下午天气非常暖和，大家都走出屋子去院子里晒太阳。',
+      type: 'sentence',
+      cruiseWpm: 540,
+    });
+
+    expect(shortPlain).toBeGreaterThanOrEqual(1200);
+    expect(denseHistory).toBeGreaterThan(plainSameLen);
+    expect(withMarginAndBreak).toBeGreaterThan(plainSameLen + 1400);
+    expect(faster).toBeLessThan(plainSameLen);
   });
 });

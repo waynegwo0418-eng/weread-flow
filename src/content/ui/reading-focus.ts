@@ -110,3 +110,62 @@ export function findSentenceAtGoldenLine(params: {
   }
   return bestIdx;
 }
+
+const CLASSICAL_OR_DENSE_RE = /[曰之乎者也诏谥奏疏臣朕卿]|[(（]\d{3,4}[)）]/;
+
+/**
+ * 智能呼吸巡航慢读：按句长、标点气口、文言/史料密度、眉批与换段动态计算自然停留时长（毫秒）
+ *
+ * - 绝非死板匀速滚屏：短对话轻快掠过，长史论/文言引文自动多停，有书边眉批自动多留 1.1s 扫一眼。
+ * - 基准语速 cruiseWpm 默认 360 字/分（范围 200 ~ 600）。
+ */
+export function computeCruiseDurationMs(params: {
+  text: string;
+  type: 'heading' | 'sentence' | 'image';
+  cruiseWpm: number;
+  isDialogue?: boolean;
+  hasMarginNote?: boolean;
+  nextIsNewParagraph?: boolean;
+}): number {
+  const { text, type, cruiseWpm, isDialogue, hasMarginNote, nextIsNewParagraph } = params;
+  const wpm = Math.max(180, Math.min(700, cruiseWpm || 360));
+
+  if (type === 'image') return 2600;
+  if (type === 'heading') return Math.round(1600 * (360 / wpm));
+
+  let weightedChars = 0;
+  for (const ch of text) {
+    if (/[\u4e00-\u9fff]/.test(ch)) {
+      weightedChars += 1;
+    } else if (/[A-Za-z0-9]/.test(ch)) {
+      weightedChars += 0.55;
+    } else if (/[，、；：。！？…—,.!?;:]/.test(ch)) {
+      // 标点处大脑天然存在呼吸停顿
+      weightedChars += 0.65;
+    }
+  }
+
+  let ms = (weightedChars / wpm) * 60_000 + 520;
+
+  // 文言引文、年代括号或密集史料自动放慢约 18%
+  if (CLASSICAL_OR_DENSE_RE.test(text)) {
+    ms *= 1.18;
+  }
+
+  // 对话或长引文增加轻微换气感
+  if (isDialogue || /[“「『]/.test(text)) {
+    ms += 200;
+  }
+
+  // 有右侧书边眉批时，额外留出余光扫读时间
+  if (hasMarginNote) {
+    ms += 1100;
+  }
+
+  // 自然段末尾多停半拍，体现段间呼气
+  if (nextIsNewParagraph) {
+    ms += 420;
+  }
+
+  return Math.round(Math.max(1200, Math.min(16000, ms)));
+}
