@@ -29,8 +29,8 @@
     <text x="142" y="30" text-anchor="middle" fill="#244E61" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="600">Chrome MV3 · v4.4</text>
 
     <!-- 主标题 -->
-    <text x="0" y="114" fill="#23201C" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="44" font-weight="700" letter-spacing="0.5">WeRead Flow</text>
-    <text x="292" y="113" fill="#966C36" font-family="'Kaiti SC','KaiTi','STKaiti',serif" font-size="38" font-weight="500">阅息</text>
+    <text x="0" y="114" fill="#23201C" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="42" font-weight="700" letter-spacing="0.3">WeRead Flow</text>
+    <text x="296" y="112" fill="#966C36" font-family="'Kaiti SC','KaiTi','STKaiti',serif" font-size="34" font-weight="500">· 阅息</text>
 
     <!-- 副标题 -->
     <text x="0" y="156" fill="#5D5549" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="18">微信读书网页版沉浸阅读助手 · 让长文顺流而下</text>
