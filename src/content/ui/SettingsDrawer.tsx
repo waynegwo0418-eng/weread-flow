@@ -137,6 +137,19 @@ export function SettingsDrawer({
     );
   };
 
+  const patchOptical = (
+    partial: Partial<UserSettings['optical']>,
+    explainToast?: string
+  ) => {
+    onChange(
+      {
+        ...settings,
+        optical: { ...settings.optical, ...partial },
+      },
+      explainToast
+    );
+  };
+
   const patchAI = (partial: Partial<UserSettings['ai']>) => {
     onChange({
       ...settings,
@@ -283,7 +296,7 @@ export function SettingsDrawer({
             </div>
 
             <div class="wf-section" style={{ borderColor: theme.border }}>
-              <div class="wf-section-title">3. 经典纸色（正文纯净零乱色）</div>
+              <div class="wf-section-title">3. 经典纸色与电子纸光学调光</div>
               <div class="wf-grid-3">
                 {(['snow', 'ivory', 'ink'] as ThemeId[]).map((tid) => {
                   const t = THEMES[tid];
@@ -315,6 +328,107 @@ export function SettingsDrawer({
                 })}
               </div>
               <div class="wf-option-desc">{THEMES[settings.theme].desc}</div>
+
+              <div style={{ marginTop: '4px', fontSize: '12px', fontWeight: 600 }}>
+                一键光学护眼预设（独立于系统亮度）
+              </div>
+              <div class="wf-grid-3">
+                {(
+                  [
+                    {
+                      label: '原生清晰',
+                      val: { brightness: 100, warmth: 0, einkSoft: false },
+                      toast: '已恢复原生清晰屏幕光效',
+                    },
+                    {
+                      label: 'Kindle 墨水纸',
+                      val: { brightness: 93, warmth: 12, einkSoft: true },
+                      toast: '已切至「Kindle 墨水纸」光学调光：柔和反差 + 微暖纸光，长读不酸眼',
+                    },
+                    {
+                      label: '深夜暖台灯',
+                      val: { brightness: 80, warmth: 24, einkSoft: true },
+                      toast: '已切至「深夜暖台灯」光学调光：温柔减光 + 琥珀护眼色温',
+                    },
+                  ] as const
+                ).map((preset) => {
+                  const active =
+                    settings.optical.brightness === preset.val.brightness &&
+                    settings.optical.warmth === preset.val.warmth &&
+                    settings.optical.einkSoft === preset.val.einkSoft;
+                  return (
+                    <button
+                      key={preset.label}
+                      class="wf-btn"
+                      style={{
+                        ...activeCardStyle(active),
+                        justifyContent: 'center',
+                        padding: '7px 6px',
+                        fontSize: '11.5px',
+                        fontWeight: active ? 600 : 500,
+                        color: active ? theme.accent : theme.text,
+                      }}
+                      onClick={() => patchOptical({ ...preset.val }, preset.toast)}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div class="wf-slider-row">
+                <div class="wf-slider-head">
+                  <span>书页减光亮度</span>
+                  <span>{settings.optical.brightness}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="65"
+                  max="100"
+                  step="1"
+                  value={settings.optical.brightness}
+                  onInput={(e) =>
+                    patchOptical({ brightness: Number((e.target as HTMLInputElement).value) })
+                  }
+                />
+              </div>
+
+              <div class="wf-slider-row">
+                <div class="wf-slider-head">
+                  <span>暖琥珀台灯色温</span>
+                  <span>{settings.optical.warmth === 0 ? '关闭' : `+${settings.optical.warmth}%`}</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="40"
+                  step="2"
+                  value={settings.optical.warmth}
+                  onInput={(e) =>
+                    patchOptical({ warmth: Number((e.target as HTMLInputElement).value) })
+                  }
+                />
+              </div>
+
+              <label class="wf-toggle-row">
+                <div>
+                  <div style={{ fontWeight: 600 }}>电子墨水屏柔对比</div>
+                  <div class="wf-option-desc">微微柔化液晶屏幕纯黑白刺眼反差，还原纸书反射光的温润观感</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.optical.einkSoft}
+                  onChange={(e) => {
+                    const checked = (e.target as HTMLInputElement).checked;
+                    patchOptical(
+                      { einkSoft: checked },
+                      checked
+                        ? '已开启电子墨水屏柔对比，文字与纸底过渡更温润'
+                        : '已关闭电子纸柔对比，恢复标准锐度'
+                    );
+                  }}
+                />
+              </label>
             </div>
 
             <div class="wf-section" style={{ borderColor: theme.border }}>
@@ -434,19 +548,44 @@ export function SettingsDrawer({
 
               <label class="wf-toggle-row">
                 <div>
-                  <div style={{ fontWeight: 600 }}>真·无框纯净阅读（快捷键 F）</div>
-                  <div class="wf-option-desc">完全隐去顶栏、底部胶囊与进度条，全屏只留书页；鼠标移至屏幕顶/底边缘时如呼吸般浮出</div>
+                  <div style={{ fontWeight: 600 }}>真·全屏纯净阅读（快捷键 F）</div>
+                  <div class="wf-option-desc">完全隐去顶底栏与进度条，并同步进入浏览器物理全屏，彻底消除标签栏与任务栏干扰</div>
                 </div>
                 <input
                   type="checkbox"
                   checked={settings.zenMode}
                   onChange={(e) => {
                     const checked = (e.target as HTMLInputElement).checked;
+                    if (checked && settings.zenUseBrowserFullscreen && !document.fullscreenElement) {
+                      document.documentElement.requestFullscreen?.().catch(() => {});
+                    } else if (!checked && document.fullscreenElement) {
+                      document.exitFullscreen?.().catch(() => {});
+                    }
                     patch(
                       { zenMode: checked },
                       checked
-                        ? '已开启「无框纯净阅读」：鼠标移近屏幕顶/底边唤出工具栏，再按 F 恢复'
-                        : '已恢复常驻工具栏（随时按 F 一键隐身）'
+                        ? '已开启「真·全屏纯净阅读」：鼠标移近屏幕顶/底边唤出工具栏，再按 F 恢复'
+                        : '已恢复常驻工具栏（随时按 F 一键全屏）'
+                    );
+                  }}
+                />
+              </label>
+
+              <label class="wf-toggle-row">
+                <div>
+                  <div style={{ fontWeight: 600 }}>按 F 时联动浏览器物理全屏</div>
+                  <div class="wf-option-desc">开启时一并吞掉地址栏、标签页与系统任务栏；关闭时仅在当前浏览器窗口内隐藏插件工具栏</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.zenUseBrowserFullscreen}
+                  onChange={(e) => {
+                    const checked = (e.target as HTMLInputElement).checked;
+                    patch(
+                      { zenUseBrowserFullscreen: checked },
+                      checked
+                        ? '按 F 将同步进入浏览器物理全屏，彻底隔绝标签栏干扰'
+                        : '按 F 将仅在窗口内隐去插件工具栏，不切换系统全屏'
                     );
                   }}
                 />

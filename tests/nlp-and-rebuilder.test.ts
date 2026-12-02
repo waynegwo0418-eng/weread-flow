@@ -15,6 +15,7 @@ import { rebuildBlocksFromCanvases, splitColumnsIfDoubleColumn } from '../src/co
 import { findOverlapRangeInSentence } from '../src/content/weread/notes-bridge';
 import { resolveFontFamily } from '../src/content/ui/font-manager';
 import {
+  buildOpticalVeilStyle,
   computeGoldenBandScrollDelta,
   findSentenceAtGoldenLine,
   getWarmRippleOpacity,
@@ -307,5 +308,22 @@ describe('v4.2 温润视线波纹与黄金上 1/3 视线托举 (#9)', () => {
         ],
       })
     ).toBe(2);
+  });
+
+  it('v4.5 电子纸与台灯光学调光层：原生默认返回 null，Kindle/深夜预设生成对应滤镜与暖色温', () => {
+    expect(buildOpticalVeilStyle({ brightness: 100, warmth: 0, einkSoft: false }, 'ivory')).toBeNull();
+
+    const kindleLight = buildOpticalVeilStyle({ brightness: 93, warmth: 12, einkSoft: true }, 'ivory');
+    expect(kindleLight).not.toBeNull();
+    expect(kindleLight!.backdropFilter).toContain('brightness(93%)');
+    expect(kindleLight!.backdropFilter).toContain('contrast(0.91)');
+    expect(kindleLight!.mixBlendMode).toBe('multiply');
+    expect(kindleLight!.backgroundColor).toContain('rgba(');
+
+    const nightInk = buildOpticalVeilStyle({ brightness: 80, warmth: 24, einkSoft: true }, 'ink');
+    expect(nightInk).not.toBeNull();
+    expect(nightInk!.backdropFilter).toContain('brightness(80%)');
+    expect(nightInk!.mixBlendMode).toBeUndefined();
+    expect(nightInk!.backgroundColor).toContain('rgba(');
   });
 });

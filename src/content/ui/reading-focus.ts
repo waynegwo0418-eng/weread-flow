@@ -1,3 +1,5 @@
+import type { OpticalSettings, ThemeId } from '../../shared/types';
+
 /**
  * #9：温润视线波纹（非对称柔光聚光灯透明度阶梯）
  *
@@ -109,4 +111,49 @@ export function findSentenceAtGoldenLine(params: {
     }
   }
   return bestIdx;
+}
+
+/**
+ * 电子纸与台灯光学调光层样式计算（纯 GPU 合成覆盖帘，绝不干扰点击或破坏 fixed 定位）
+ */
+export function buildOpticalVeilStyle(
+  optical: OpticalSettings,
+  themeId: ThemeId
+): Record<string, string> | null {
+  const brightness = Math.max(65, Math.min(100, optical.brightness ?? 100));
+  const warmth = Math.max(0, Math.min(40, optical.warmth ?? 0));
+  const einkSoft = Boolean(optical.einkSoft);
+
+  if (brightness === 100 && warmth === 0 && !einkSoft) {
+    return null;
+  }
+
+  const filters: string[] = [];
+  if (brightness < 100) filters.push(`brightness(${brightness}%)`);
+  if (einkSoft) {
+    // 模拟 Kindle 反射光墨水屏：柔和纯黑白反差、微降饱和度消除自发光刺眼感
+    filters.push(themeId === 'ink' ? 'contrast(0.92) saturate(0.88)' : 'contrast(0.91) saturate(0.84)');
+  }
+
+  const style: Record<string, string> = {};
+  if (filters.length > 0) {
+    const f = filters.join(' ');
+    style.backdropFilter = f;
+    style.WebkitBackdropFilter = f;
+  }
+
+  if (warmth > 0) {
+    if (themeId === 'ink') {
+      // 暗夜主题下极轻琥珀暖晕，保持黑底深邃不发灰
+      const alpha = ((warmth / 40) * 0.085).toFixed(3);
+      style.backgroundColor = `rgba(255, 166, 72, ${alpha})`;
+    } else {
+      // 亮纸主题下真实暖台灯琥珀纸光
+      const alpha = ((warmth / 40) * 0.22).toFixed(3);
+      style.backgroundColor = `rgba(255, 174, 78, ${alpha})`;
+      style.mixBlendMode = 'multiply';
+    }
+  }
+
+  return style;
 }

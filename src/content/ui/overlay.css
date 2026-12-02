@@ -81,6 +81,15 @@
   );
 }
 
+/* 电子纸与台灯光学调光覆盖帘（全屏 GPU 合成，零事件拦截） */
+.wf-optical-veil {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 95;
+  transition: background-color 0.24s ease, backdrop-filter 0.24s ease;
+}
+
 .wf-progress-track {
   height: 2px;
   width: 100%;
@@ -753,11 +762,45 @@
   cursor: pointer;
 }
 
-/* 句尾按需「AI 讲人话」按钮 */
-.wf-explain-trigger {
+/* 句尾按需「AI 讲人话」按钮与「0.2 秒朱砂圈点金句」印记 */
+@keyframes wfInkStamp {
+  0% { transform: scale(0.35); opacity: 0; }
+  65% { transform: scale(1.22); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.wf-quote-seal {
   position: absolute;
-  right: 8px;
-  top: 10px;
+  left: -13px;
+  top: 14px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--wf-quote-seal, #B54534);
+  box-shadow: 0 0 0 3px var(--wf-quote-halo, rgba(181, 69, 52, 0.16));
+  cursor: pointer;
+  border: none;
+  padding: 0;
+  animation: wfInkStamp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.15s ease;
+}
+
+.wf-quote-seal:hover {
+  transform: scale(1.25);
+}
+
+.wf-sentence-actions {
+  position: absolute;
+  right: 7px;
+  top: 9px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.wf-explain-trigger,
+.wf-quote-trigger {
   width: 22px;
   height: 22px;
   border-radius: 6px;
@@ -768,16 +811,33 @@
   justify-content: center;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.18s ease;
+  transition: opacity 0.18s ease, color 0.16s ease;
 }
 
 .wf-sentence:hover .wf-explain-trigger,
-.wf-explain-trigger.visible {
-  opacity: 0.72;
+.wf-sentence:hover .wf-quote-trigger,
+.wf-explain-trigger.visible,
+.wf-quote-trigger.saved {
+  opacity: 0.75;
 }
 
-.wf-explain-trigger:hover {
+.wf-explain-trigger:hover,
+.wf-quote-trigger:hover {
   opacity: 1 !important;
+}
+
+.wf-quote-dot-icon {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  display: inline-block;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.wf-quote-trigger.saved .wf-quote-dot-icon {
+  background: var(--wf-quote-seal, #B54534);
+  border-color: var(--wf-quote-seal, #B54534);
 }
 
 .wf-explain-inline {

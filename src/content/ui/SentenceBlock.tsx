@@ -22,11 +22,13 @@ interface SentenceBlockProps {
   isCascadeMode?: boolean;
   cascadeIndent?: boolean;
   isFirstInPage?: boolean;
+  isQuoteSaved?: boolean;
   sentenceGap: number;
   enableOnDemandExplain: boolean;
   inlineExplanation?: { loading?: boolean; text?: string };
   onSelect: (index: number) => void;
   onMouseEnter?: (index: number) => void;
+  onToggleQuote?: (index: number) => void;
   onOpenNotes: (sentenceIndex: number) => void;
   onRequestExplain: (sentenceIndex: number) => void;
   onDismissExplain: (sentenceIndex: number) => void;
@@ -248,11 +250,13 @@ function SentenceBlockInner({
   isCascadeMode = false,
   cascadeIndent = true,
   isFirstInPage = false,
+  isQuoteSaved = false,
   sentenceGap,
   enableOnDemandExplain,
   inlineExplanation,
   onSelect,
   onMouseEnter,
+  onToggleQuote,
   onOpenNotes,
   onRequestExplain,
   onDismissExplain,
@@ -323,7 +327,28 @@ function SentenceBlockInner({
         if (sel && sel.toString().trim().length > 0) return;
         onSelect(index);
       }}
+      onDblClick={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('button, aside, .wf-explain-inline, .wf-glossary-card')) return;
+        if (!onToggleQuote) return;
+        e.preventDefault();
+        window.getSelection()?.removeAllRanges();
+        onToggleQuote(index);
+      }}
     >
+      {/* 0.2 秒古书朱砂圈点金句印记 */}
+      {isQuoteSaved && (
+        <button
+          class="wf-quote-seal"
+          title="已圈点收藏为金句（点击或按 S 取消）"
+          aria-label="已收藏金句"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleQuote?.(index);
+          }}
+        />
+      )}
+
       <span>
         {renderCleanSentenceSpans(
           sentence,
@@ -353,23 +378,39 @@ function SentenceBlockInner({
         </button>
       )}
 
-      {enableOnDemandExplain && (
-        <button
-          class={`wf-explain-trigger ${inlineExplanation ? 'visible' : ''}`}
-          style={{
-            color: theme.accent,
-            borderColor: inlineExplanation ? theme.border : 'transparent',
-            backgroundColor: inlineExplanation ? theme.surface : 'transparent',
-          }}
-          title="AI 讲人话：用一句大白话讲明白这句话"
-          onClick={(e) => {
-            e.stopPropagation();
-            onRequestExplain(index);
-          }}
-        >
-          <IconSparkle size={13} />
-        </button>
-      )}
+      <span class="wf-sentence-actions">
+        {onToggleQuote && (
+          <button
+            class={`wf-quote-trigger ${isQuoteSaved ? 'saved' : ''}`}
+            style={{ color: isQuoteSaved ? 'var(--wf-quote-seal)' : theme.muted }}
+            title={isQuoteSaved ? '已圈点收藏金句（点此或按 S 取消）' : '圈点收藏本句金句（快捷键 S 或双击本句）'}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleQuote(index);
+            }}
+          >
+            <span class="wf-quote-dot-icon" />
+          </button>
+        )}
+
+        {enableOnDemandExplain && (
+          <button
+            class={`wf-explain-trigger ${inlineExplanation ? 'visible' : ''}`}
+            style={{
+              color: theme.accent,
+              borderColor: inlineExplanation ? theme.border : 'transparent',
+              backgroundColor: inlineExplanation ? theme.surface : 'transparent',
+            }}
+            title="AI 讲人话：用一句大白话讲明白这句话"
+            onClick={(e) => {
+              e.stopPropagation();
+              onRequestExplain(index);
+            }}
+          >
+            <IconSparkle size={13} />
+          </button>
+        )}
+      </span>
 
       {/* 方案 1：名师书边眉批（静谧置于右侧留白，零正文干扰） */}
       {showMarginNotes && sentence.marginNote && (

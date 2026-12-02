@@ -34,6 +34,24 @@ export interface CompanionToggles {
   enableOnDemandExplain: boolean;
 }
 
+export interface OpticalSettings {
+  /** 屏幕减光亮度 65 ~ 100（默认 100 不减光） */
+  brightness: number;
+  /** 暖琥珀台灯色温 0 ~ 40（默认 0） */
+  warmth: number;
+  /** 电子墨水屏柔对比（柔和纯黑白反差，模拟纸书反射光） */
+  einkSoft: boolean;
+}
+
+export interface SavedQuote {
+  id: string;
+  bookId: string;
+  chapterKey: string;
+  chapterTitle: string;
+  text: string;
+  createdAt: number;
+}
+
 export interface UserSettings {
   readingMode: ReadingMode;
   reflowMode: ReflowMode;
@@ -45,11 +63,15 @@ export interface UserSettings {
   showUserBookmarks: boolean;
   showPopularHighlights: boolean;
   autoHideChrome: boolean;
-  /** #6：一键真·无框纯净阅读（按 F 切换，边缘滑出顶底栏） */
+  /** 一键真·无框纯净阅读（按 F 切换，边缘滑出顶底栏） */
   zenMode: boolean;
-  /** #6：细腻宣纸微纹理与柔和台灯边角光晕 */
+  /** 进入无框纯净阅读时同步切换浏览器物理全屏（吞掉标签栏与任务栏） */
+  zenUseBrowserFullscreen: boolean;
+  /** 细腻宣纸微纹理与柔和台灯边角光晕 */
   paperTexture: boolean;
-  /** #9：柔光聚光灯键盘推进时，稳稳托举至屏幕上 1/3 黄金视线带 */
+  /** 电子纸与台灯光学调光层 */
+  optical: OpticalSettings;
+  /** 柔光聚光灯键盘推进时，稳稳托举至屏幕上 1/3 黄金视线带 */
   goldenAnchorScroll: boolean;
   /** 滚轮自动追焦：滑动滚轮/触控板时，滑过上 1/3 黄金线的句子自动点亮 */
   scrollAutoFocus: boolean;
@@ -73,7 +95,13 @@ export const DEFAULT_SETTINGS: UserSettings = {
   showPopularHighlights: true,
   autoHideChrome: false,
   zenMode: false,
+  zenUseBrowserFullscreen: true,
   paperTexture: true,
+  optical: {
+    brightness: 100,
+    warmth: 0,
+    einkSoft: false,
+  },
   goldenAnchorScroll: true,
   scrollAutoFocus: true,
   fontSize: 19.5,

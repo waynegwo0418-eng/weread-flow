@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { THEMES } from '../../shared/themes';
-import { loadSentenceProgress, saveSentenceProgress } from '../../shared/storage';
+import {
+  loadBookQuotes,
+  loadSentenceProgress,
+  removeBookQuote,
+  saveSentenceProgress,
+  toggleBookQuote,
+} from '../../shared/storage';
 import type {
   BookReviewNote,
   ChapterCatalogItem,
@@ -11,6 +17,7 @@ import type {
   ProcessedSentence,
   ReadingMode,
   ReflowMode,
+  SavedQuote,
   ThemeId,
   UnderlineStyle,
   UserBookmark,
@@ -44,6 +51,7 @@ import {
 } from './Icons';
 import { NotesDrawer } from './NotesDrawer';
 import {
+  buildOpticalVeilStyle,
   computeGoldenBandScrollDelta,
   findSentenceAtGoldenLine,
   getWarmRippleOpacity,
@@ -128,6 +136,7 @@ export function ReaderOverlay({
     Record<number, { loading?: boolean; text?: string }>
   >({});
   const [speaking, setSpeaking] = useState(false);
+  const [savedQuotes, setSavedQuotes] = useState<SavedQuote[]>([]);
   const [importedFonts, setImportedFonts] = useState<ImportedFontRecord[]>([]);
   const [selectionMenu, setSelectionMenu] = useState<SelectionPopoverState | null>(null);
   const [thoughtDraft, setThoughtDraft] = useState<{ abstractText: string; content: string } | null>(null);
@@ -163,6 +172,76 @@ export function ReaderOverlay({
   const applySettings = (next: UserSettings, explainToast?: string) => {
     onSettingsChange(next);
     if (explainToast) showExplainToast(explainToast);
+  };
+
+  const quoteBookId = chapter.bookId || bookMeta.bookId || location.pathname;
+
+  useEffect(() => {
+    loadBookQuotes(quoteBookId).then(setSavedQuotes);
+  }, [quoteBookId]);
+
+  const savedQuoteTextSet = useMemo(
+    () => new Set(savedQuotes.map((q) => q.text)),
+    [savedQuotes]
+  );
+
+  // 浏览器原生 Fullscreen 退出时自动同步 zenMode 状态（避免按 Esc 退全屏后 F 键需按两次）
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement && settings.zenMode && settings.zenUseBrowserFullscreen) {
+        onSettingsChange({ ...settings, zenMode: false });
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, [settings, onSettingsChange]);
+
+  const toggleZenFullscreen = () => {
+    const nextZen = !settings.zenMode;
+    setZenPeekTop(false);
+    setZenPeekBottom(false);
+
+    if (nextZen && settings.zenUseBrowserFullscreen) {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      }
+    } else if (!nextZen && document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+
+    applySettings(
+      { ...settings, zenMode: nextZen },
+      nextZen
+        ? settings.zenUseBrowserFullscreen
+          ? '已进入真·全屏纯净阅读 · 鼠标移近顶/底边唤出工具栏 · 按 F 或 Esc 退出全屏'
+          : '已进入无框纯净阅读 · 鼠标移近顶/底边唤出工具栏 · 再按 F 恢复'
+        : '已退出纯净全屏（随时按 F 一键进入）'
+    );
+  };
+
+  const handleCloseOverlay = () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+    onClose();
+  };
+
+  const toggleQuoteAtIndex = async (sentenceIdx: number) => {
+    const target = sentences[sentenceIdx];
+    if (!target || target.type !== 'sentence' || !target.text.trim()) return;
+    const res = await toggleBookQuote({
+      bookId: quoteBookId,
+      chapterKey: chapter.chapterKey,
+      chapterTitle: chapter.chapterTitle,
+      text: target.text,
+    });
+    setSavedQuotes(res.quotes);
+    showExplainToast(
+      res.added
+        ? '已圈点收藏金句（可在「笔记 → 金句笺」随时回顾与复制）'
+        : '已取消该句圈点收藏',
+      2000
+    );
   };
 
   useEffect(() => {
@@ -589,9 +668,14 @@ export function ReaderOverlay({
   // 稳定回调引用：配合 memo(SentenceBlock) 让滚轮追焦只重绘相邻几句，长章全程 60fps
   const requestExplainRef = useRef(requestOnDemandExplain);
   requestExplainRef.current = requestOnDemandExplain;
+  const toggleQuoteRef = useRef(toggleQuoteAtIndex);
+  toggleQuoteRef.current = toggleQuoteAtIndex;
   const handleSelectSentence = useCallback((i: number) => setActiveIdx(i), []);
   const handleHoverSentence = useCallback((i: number) => setHoveredIdx(i), []);
   const handleOpenNotesDrawer = useCallback(() => setNotesOpen(true), []);
+  const handleToggleQuoteCb = useCallback((i: number) => {
+    toggleQuoteRef.current(i);
+  }, []);
   const handleRequestExplainCb = useCallback((i: number) => {
     requestExplainRef.current(i);
   }, []);
@@ -773,25 +857,25 @@ export function ReaderOverlay({
         else if (drawerOpen) setDrawerOpen(false);
         else if (catalogOpen) setCatalogOpen(false);
         else if (notesOpen) setNotesOpen(false);
-        else onClose();
+        else handleCloseOverlay();
         return;
       }
 
       if (drawerOpen || catalogOpen || notesOpen || thoughtDraft) return;
 
-      // #6：快捷键 F 一键切换真·无框纯净阅读（绝不拦截 Ctrl+F / Cmd+F 浏览器查找）
+      // 快捷键 F：一键切换真·全屏无框纯净阅读（绝不拦截 Ctrl+F / Cmd+F 浏览器查找）
       if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         e.stopPropagation();
-        const nextZen = !settings.zenMode;
-        setZenPeekTop(false);
-        setZenPeekBottom(false);
-        applySettings(
-          { ...settings, zenMode: nextZen },
-          nextZen
-            ? '已进入无框纯净阅读 · 鼠标移近顶/底边唤出工具栏 · 再按 F 恢复'
-            : '已恢复常驻工具栏（随时按 F 一键隐身）'
-        );
+        toggleZenFullscreen();
+        return;
+      }
+
+      // 快捷键 S：0.2 秒圈点收藏当前句为金句（绝不拦截 Ctrl+S 保存网页）
+      if ((e.key === 's' || e.key === 'S') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleQuoteRef.current(activeIdxRef.current);
         return;
       }
 
@@ -967,6 +1051,11 @@ export function ReaderOverlay({
         ? 'rgba(72, 54, 30, 0.052)'
         : 'rgba(0, 0, 0, 0.24)';
 
+  const opticalVeilStyle = useMemo(
+    () => buildOpticalVeilStyle(settings.optical, settings.theme),
+    [settings.optical, settings.theme]
+  );
+
   // #4 动态检测右侧留白是否足以完整放下 220px 书边眉批（28px 间距 + 220px 宽 + 16px 边距 = 264px）
   const hasWideMarginSpace = (viewportWidth - settings.contentWidth) / 2 >= 264;
 
@@ -1000,8 +1089,15 @@ export function ReaderOverlay({
         ['--wf-popular-line' as string]: theme.popularUnderline,
         ['--wf-paper-grain' as string]: paperGrainOpacity,
         ['--wf-vignette-edge' as string]: vignetteEdge,
+        ['--wf-quote-seal' as string]: settings.theme === 'ink' ? '#DC7F6B' : '#B54534',
+        ['--wf-quote-halo' as string]:
+          settings.theme === 'ink' ? 'rgba(220, 127, 107, 0.22)' : 'rgba(181, 69, 52, 0.16)',
       }}
     >
+      {/* 电子纸与台灯光学调光覆盖帘（GPU 合成，绝不阻塞点击） */}
+      {opticalVeilStyle && (
+        <div class="wf-optical-veil" style={opticalVeilStyle} aria-hidden="true" />
+      )}
       {/* 极细 2px 去焦虑顶线 */}
       <div class="wf-progress-track">
         <div
@@ -1019,7 +1115,7 @@ export function ReaderOverlay({
           <button
             class="wf-btn"
             style={{ borderColor: theme.border }}
-            onClick={onClose}
+            onClick={handleCloseOverlay}
             title="退出重排模式，返回微信读书原版（Esc）"
           >
             <IconArrowLeft size={14} />
@@ -1105,10 +1201,15 @@ export function ReaderOverlay({
             class="wf-btn"
             style={{ borderColor: theme.border }}
             onClick={() => setNotesOpen(true)}
-            title="查看你的个人划线、想法及书友热门划线"
+            title="查看你的圈点金句、个人划线、想法及书友热门划线"
           >
             <IconNote size={14} />
-            <span>笔记{bookmarks.length + reviews.length > 0 ? ` (${bookmarks.length + reviews.length})` : ''}</span>
+            <span>
+              笔记
+              {bookmarks.length + reviews.length + savedQuotes.length > 0
+                ? ` (${bookmarks.length + reviews.length + savedQuotes.length})`
+                : ''}
+            </span>
           </button>
 
           <button
@@ -1131,21 +1232,11 @@ export function ReaderOverlay({
               backgroundColor: settings.zenMode ? theme.activeBg : 'transparent',
               color: settings.zenMode ? theme.accent : theme.text,
             }}
-            onClick={() => {
-              const nextZen = !settings.zenMode;
-              setZenPeekTop(false);
-              setZenPeekBottom(false);
-              applySettings(
-                { ...settings, zenMode: nextZen },
-                nextZen
-                  ? '已进入无框纯净阅读 · 鼠标移近顶/底边唤出工具栏 · 再按 F 恢复'
-                  : '已恢复常驻工具栏（随时按 F 一键隐身）'
-              );
-            }}
+            onClick={toggleZenFullscreen}
             title={
               settings.zenMode
-                ? '退出无框纯净模式（快捷键 F）'
-                : '进入真·无框纯净阅读（快捷键 F）：完全隐去顶底栏，鼠标移至屏幕顶/底边缘呼出'
+                ? '退出真·全屏纯净模式（快捷键 F）'
+                : '进入真·全屏纯净阅读（快捷键 F）：隐藏标签栏与工具栏，鼠标移至屏幕顶/底边缘呼出'
             }
           >
             {settings.zenMode ? <IconZenExit size={14} /> : <IconZen size={14} />}
@@ -1425,7 +1516,22 @@ export function ReaderOverlay({
                     lineHeight: 2.04,
                     color: theme.text,
                   }}
+                  onDblClick={(e) => {
+                    e.preventDefault();
+                    window.getSelection()?.removeAllRanges();
+                    handleToggleQuoteCb(activeIdx);
+                  }}
                 >
+                  {savedQuoteTextSet.has(cur.text) && (
+                    <button
+                      class="wf-quote-seal"
+                      title="已圈点收藏金句（按 S 或点击取消）"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleQuoteCb(activeIdx);
+                      }}
+                    />
+                  )}
                   {renderCleanSentenceSpans(
                     cur,
                     settings.companion.showGlossaryHover,
@@ -1535,11 +1641,13 @@ export function ReaderOverlay({
                         isCascadeMode={isCascade}
                         cascadeIndent={settings.cascadeIndent}
                         isFirstInPage={localIdx === 0}
+                        isQuoteSaved={savedQuoteTextSet.has(s.text)}
                         sentenceGap={settings.sentenceGap}
                         enableOnDemandExplain={settings.companion.enableOnDemandExplain}
                         inlineExplanation={inlineExplains[globalIdx]}
                         onSelect={handleSelectSentence}
                         onMouseEnter={handleHoverSentence}
+                        onToggleQuote={handleToggleQuoteCb}
                         onOpenNotes={handleOpenNotesDrawer}
                         onRequestExplain={handleRequestExplainCb}
                         onDismissExplain={handleDismissExplainCb}
@@ -1624,10 +1732,12 @@ export function ReaderOverlay({
                     isCascadeMode={isCascade}
                     cascadeIndent={settings.cascadeIndent}
                     isFirstInPage={idx === 0}
+                    isQuoteSaved={savedQuoteTextSet.has(s.text)}
                     sentenceGap={settings.sentenceGap}
                     enableOnDemandExplain={settings.companion.enableOnDemandExplain}
                     inlineExplanation={inlineExplains[idx]}
                     onSelect={handleSelectSentence}
+                    onToggleQuote={handleToggleQuoteCb}
                     onOpenNotes={handleOpenNotesDrawer}
                     onRequestExplain={handleRequestExplainCb}
                     onDismissExplain={handleDismissExplainCb}
@@ -1811,14 +1921,22 @@ export function ReaderOverlay({
         onClose={() => setCatalogOpen(false)}
       />
 
-      {/* 笔记与划线抽屉 */}
+      {/* 笔记、金句笺与划线抽屉 */}
       <NotesDrawer
         open={notesOpen}
         theme={theme}
+        bookTitle={chapter.bookTitle}
+        quotes={savedQuotes}
         bookmarks={bookmarks}
         reviews={reviews}
         popularHighlights={popularHighlights}
         onLocateText={locatePhraseInOverlay}
+        onDeleteQuote={async (id) => {
+          const next = await removeBookQuote(quoteBookId, id);
+          setSavedQuotes(next);
+          showExplainToast('已移除该条金句');
+        }}
+        onCopyFeedback={(msg) => showExplainToast(msg)}
         onDeleteBookmark={async (id) => {
           await onDeleteBookmark(id);
           showExplainToast('已移除该条划线');
