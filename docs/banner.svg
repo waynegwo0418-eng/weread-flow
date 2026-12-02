@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-label="WeRead Flow 阅息 — 微信读书网页版沉浸阅读助手">
+  <defs>
+    <linearGradient id="paperBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FAF6EC"/>
+      <stop offset="55%" stop-color="#F5EFE2"/>
+      <stop offset="100%" stop-color="#EFE6D5"/>
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#244E61"/>
+      <stop offset="100%" stop-color="#1B3C4B"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-10%" y="-10%" width="125%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#3A2D1C" flood-opacity="0.10"/>
+    </filter>
+  </defs>
+
+  <!-- 宣纸底色 -->
+  <rect width="1200" height="360" rx="22" fill="url(#paperBg)"/>
+  <rect x="14" y="14" width="1172" height="332" rx="16" fill="none" stroke="#8C7355" stroke-opacity="0.16" stroke-width="1"/>
+
+  <!-- 左侧品牌区 -->
+  <g transform="translate(72, 68)">
+    <!-- 印章徽标 -->
+    <rect x="0" y="0" width="54" height="54" rx="14" fill="url(#accentGrad)"/>
+    <text x="27" y="36" text-anchor="middle" fill="#FAF6EC" font-family="'Kaiti SC','KaiTi','STKaiti','PingFang SC',serif" font-size="28" font-weight="600">息</text>
+
+    <!-- 版本胶囊 -->
+    <rect x="70" y="12" width="144" height="28" rx="14" fill="#244E61" fill-opacity="0.09" stroke="#244E61" stroke-opacity="0.18"/>
+    <text x="142" y="30" text-anchor="middle" fill="#244E61" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="600">Chrome MV3 · v4.4</text>
+
+    <!-- 主标题 -->
+    <text x="0" y="114" fill="#23201C" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="44" font-weight="700" letter-spacing="0.5">WeRead Flow</text>
+    <text x="292" y="113" fill="#966C36" font-family="'Kaiti SC','KaiTi','STKaiti',serif" font-size="38" font-weight="500">阅息</text>
+
+    <!-- 副标题 -->
+    <text x="0" y="156" fill="#5D5549" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="18">微信读书网页版沉浸阅读助手 · 让长文顺流而下</text>
+
+    <!-- 核心亮点标签 -->
+    <g transform="translate(0, 186)" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="13" font-weight="500">
+      <rect x="0" y="0" width="114" height="32" rx="8" fill="#FFFFFF" fill-opacity="0.82" stroke="#8C7355" stroke-opacity="0.2"/>
+      <text x="57" y="20.5" text-anchor="middle" fill="#2D2721">意群呼吸断行</text>
+
+      <rect x="126" y="0" width="114" height="32" rx="8" fill="#FFFFFF" fill-opacity="0.82" stroke="#8C7355" stroke-opacity="0.2"/>
+      <text x="183" y="20.5" text-anchor="middle" fill="#2D2721">无框宣纸书页</text>
+
+      <rect x="252" y="0" width="114" height="32" rx="8" fill="#FFFFFF" fill-opacity="0.82" stroke="#8C7355" stroke-opacity="0.2"/>
+      <text x="309" y="20.5" text-anchor="middle" fill="#2D2721">温润滚轮追焦</text>
+
+      <rect x="378" y="0" width="124" height="32" rx="8" fill="#244E61" fill-opacity="0.09" stroke="#244E61" stroke-opacity="0.22"/>
+      <text x="440" y="20.5" text-anchor="middle" fill="#244E61">AI 伴读点评本</text>
+    </g>
+  </g>
+
+  <!-- 右侧书页意群排版示意图 -->
+  <g transform="translate(650, 44)" filter="url(#cardShadow)">
+    <rect x="0" y="0" width="484" height="272" rx="16" fill="#FCFBF8" stroke="#8C7355" stroke-opacity="0.18"/>
+    <!-- 顶部极细进度线 -->
+    <rect x="0" y="0" width="484" height="3" rx="1.5" fill="#8C7355" fill-opacity="0.1"/>
+    <rect x="0" y="0" width="210" height="3" rx="1.5" fill="#244E61"/>
+
+    <!-- 上文（温润可读） -->
+    <g opacity="0.68" font-family="'Kaiti SC','KaiTi','STKaiti','Songti SC',serif" font-size="16" fill="#2D2721">
+      <text x="30" y="48">那条棉缎布裙子</text>
+      <text x="56" y="74">是给你穿着上教堂和主日学校的。</text>
+    </g>
+
+    <!-- 当前句（100% 柔光聚焦 + 意群阶梯） -->
+    <rect x="22" y="94" width="302" height="106" rx="10" fill="#B69256" fill-opacity="0.09"/>
+    <rect x="22" y="102" width="3" height="90" rx="1.5" fill="#966C36"/>
+    <g font-family="'Kaiti SC','KaiTi','STKaiti','Songti SC',serif" font-size="17" fill="#23201C">
+      <text x="38" y="122">你得到了这么多衣服，</text>
+      <text x="64" y="150" fill-opacity="0.92">可以换掉你一直穿着的</text>
+      <text x="86" y="178" fill-opacity="0.86">那些又紧又小的棉绒裙了。</text>
+    </g>
+
+    <!-- 右侧书边铅笔眉批 -->
+    <line x1="342" y1="106" x2="342" y2="188" stroke="#966C36" stroke-opacity="0.5" stroke-width="1.5"/>
+    <text x="354" y="124" font-family="system-ui,-apple-system,'PingFang SC',sans-serif" font-size="11" font-weight="700" fill="#244E61">潜台词</text>
+    <text x="354" y="144" font-family="system-ui,-apple-system,'PingFang SC',sans-serif" font-size="11.5" fill="#756A5B">嘴上严厉讲规矩，</text>
+    <text x="354" y="162" font-family="system-ui,-apple-system,'PingFang SC',sans-serif" font-size="11.5" fill="#756A5B">暗地已悄悄接纳了</text>
+    <text x="354" y="180" font-family="system-ui,-apple-system,'PingFang SC',sans-serif" font-size="11.5" fill="#756A5B">这位红发小女孩。</text>
+
+    <!-- 下文（柔和退后） -->
+    <g opacity="0.48" font-family="'Kaiti SC','KaiTi','STKaiti','Songti SC',serif" font-size="16" fill="#2D2721">
+      <text x="30" y="230">我希望你能保持它们的整洁和干净，</text>
+      <text x="56" y="254">别扯破了。</text>
+    </g>
+  </g>
+</svg>

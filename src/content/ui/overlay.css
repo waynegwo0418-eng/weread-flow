@@ -1,0 +1,1138 @@
+:host {
+  all: initial;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+/* 右下角静谧入口按钮 */
+.wf-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 28px;
+  z-index: 2147483630;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(72, 58, 38, 0.13);
+  background: rgba(250, 246, 236, 0.94);
+  color: #244E61;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(32, 28, 22, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(12px);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.wf-fab:hover {
+  transform: translateY(-2px);
+  border-color: rgba(36, 78, 97, 0.28);
+  box-shadow: 0 10px 26px rgba(32, 28, 22, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.wf-fab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #966C36;
+  box-shadow: 0 0 0 3px rgba(150, 108, 54, 0.16);
+}
+
+/* 主沉浸书页壳 */
+.wf-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483640;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: background-color 0.32s ease, color 0.32s ease;
+}
+
+/* #6：细腻宣纸微纹理 + 柔和台灯边角光晕（纯本地内联 SVG，零外链、不阻挡点击） */
+.wf-overlay.wf-paper-texture::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: var(--wf-paper-grain, 0.03);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 180px 180px;
+}
+
+.wf-overlay.wf-paper-texture::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: radial-gradient(
+    ellipse 84% 88% at 50% 42%,
+    transparent 56%,
+    var(--wf-vignette-edge, rgba(72, 54, 30, 0.045)) 100%
+  );
+}
+
+.wf-progress-track {
+  height: 2px;
+  width: 100%;
+  background: rgba(128, 128, 128, 0.1);
+  flex-shrink: 0;
+  position: relative;
+  z-index: 30;
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+
+.wf-progress-fill {
+  height: 100%;
+  transition: width 0.3s ease-out;
+}
+
+/* 极简顶栏 */
+.wf-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  height: 54px;
+  padding: 0 24px;
+  border-bottom: 1px solid transparent;
+  font-size: 12px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 30;
+  backdrop-filter: blur(12px);
+  transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* #6：真·无框纯净阅读模式（顶底栏完全脱离文档流并滑隐，正文全屏舒展） */
+.wf-zen-active .wf-progress-track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+}
+
+.wf-zen-active .wf-header {
+  position: fixed;
+  top: 2px;
+  left: 0;
+  right: 0;
+}
+
+.wf-zen-active:not(.wf-zen-peek-top) .wf-progress-track,
+.wf-zen-active:not(.wf-zen-peek-top) .wf-header {
+  opacity: 0 !important;
+  transform: translateY(-110%);
+  pointer-events: none;
+}
+
+.wf-zen-active.wf-zen-peek-top .wf-progress-track,
+.wf-zen-active.wf-zen-peek-top .wf-header {
+  opacity: 1 !important;
+  transform: translateY(0);
+  pointer-events: auto;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08);
+}
+
+.wf-zen-active:not(.wf-zen-peek-bottom) .wf-floating-bar {
+  opacity: 0 !important;
+  transform: translate(-50%, 140%);
+  pointer-events: none;
+}
+
+.wf-zen-active.wf-zen-peek-bottom .wf-floating-bar {
+  opacity: 1 !important;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+
+.wf-zen-active .wf-scroll-area {
+  padding-top: 64px;
+}
+
+.wf-chrome-dimmed {
+  opacity: 0.12 !important;
+}
+
+.wf-chrome-dimmed:hover {
+  opacity: 1 !important;
+}
+
+.wf-header-left, .wf-header-center, .wf-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wf-title-text {
+  font-size: 12px;
+  opacity: 0.65;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 20vw;
+}
+
+/* 四大阅读模式静谧分段切换器 */
+.wf-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  gap: 2px;
+}
+
+.wf-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+/* 3 套纸色圆点 */
+.wf-swatch-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 4px;
+}
+
+.wf-swatch-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.wf-swatch-dot:hover {
+  transform: scale(1.12);
+}
+
+.wf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+  white-space: nowrap;
+}
+
+.wf-btn:hover {
+  opacity: 0.84;
+}
+
+.wf-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: opacity 0.16s ease, background-color 0.16s ease;
+}
+
+.wf-icon-btn:hover {
+  opacity: 0.8;
+}
+
+/* 主阅读区（底部保留 42vh 呼吸余量，确保章尾最后几句也能稳居黄金上 1/3 视线带） */
+.wf-scroll-area {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 40px 28px max(150px, 42vh);
+}
+
+.wf-scroll-area::-webkit-scrollbar {
+  width: 6px;
+}
+
+.wf-scroll-area::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.22);
+  border-radius: 999px;
+}
+
+/* 黄金 30 字行长书页列（始终居中，右侧留白优雅承载书边眉批） */
+.wf-content-column {
+  position: relative;
+  margin: 0 auto;
+  font-family: var(--wf-body-font, "Kaiti SC", "KaiTi", serif);
+  line-height: 2.04;
+  letter-spacing: 0.02em;
+}
+
+.wf-heading {
+  font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 1.28em;
+  line-height: 1.5;
+  margin: 26px 0 20px;
+  padding: 2px 14px;
+  letter-spacing: 0.03em;
+}
+
+.wf-para-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 26px 0 20px;
+  opacity: 0.26;
+  font-size: 11px;
+  letter-spacing: 0.65em;
+  user-select: none;
+}
+
+/* ============================================================
+   方案 2：本章 15 秒导读地图（Advance Organizer）
+   ============================================================ */
+.wf-map-card {
+  margin-bottom: 30px;
+  padding: 15px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 12.5px;
+  line-height: 1.65;
+  letter-spacing: 0;
+  transition: border-color 0.2s ease, opacity 0.2s ease;
+}
+
+.wf-map-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wf-map-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wf-map-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--wf-accent-soft);
+  color: var(--wf-accent);
+  white-space: nowrap;
+}
+
+.wf-map-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--wf-text);
+}
+
+.wf-map-summary {
+  margin-top: 10px;
+  color: var(--wf-text);
+  font-size: 13px;
+  line-height: 1.68;
+}
+
+.wf-map-landmarks {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.wf-landmark-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--wf-border);
+  background: transparent;
+  color: var(--wf-text);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  text-align: left;
+}
+
+.wf-landmark-chip:hover {
+  background: var(--wf-accent-soft);
+  border-color: var(--wf-accent);
+  color: var(--wf-accent);
+}
+
+.wf-landmark-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--wf-accent-soft);
+  color: var(--wf-accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.wf-map-glossary {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--wf-border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wf-map-glossary-label {
+  font-size: 11px;
+  color: var(--wf-muted);
+  margin-right: 2px;
+}
+
+.wf-map-glossary-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--wf-border);
+  background: transparent;
+  color: var(--wf-text);
+  font-size: 11.5px;
+  cursor: help;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.wf-map-glossary-pill:hover {
+  border-color: var(--wf-accent);
+  background: var(--wf-accent-soft);
+}
+
+.wf-map-glossary-pill:hover .wf-glossary-card {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+
+/* ============================================================
+   纯净正文句子容器 + 方案 1 书边眉批
+   ============================================================ */
+.wf-sentence {
+  position: relative;
+  border-radius: 8px;
+  padding: 7px 34px 7px 14px;
+  cursor: text;
+  border-left: 2px solid transparent;
+  transition: opacity 0.24s ease, background-color 0.24s ease, border-color 0.24s ease;
+}
+
+/* 编辑级重排：独立对话轻呼吸微标（与左边界齐整） */
+.wf-dialogue-unit {
+  border-left-color: rgba(138, 120, 96, 0.22);
+}
+
+/* 超 80 字巨长句同块内齐整软换行（零歪斜、零割裂） */
+.wf-soft-line {
+  display: block;
+}
+
+.wf-soft-line + .wf-soft-line {
+  margin-top: 4px;
+}
+
+/* ============================================================
+   方案 5：意群呼吸断行（Semantic Breath Cascade）
+   每一行对应人眼一次注视的完整意群，顺流而下、绝不劈词
+   ============================================================ */
+.wf-cascade-unit {
+  line-height: 1.88;
+  padding: 5px 34px 5px 14px;
+}
+
+.wf-cascade-new-para {
+  margin-top: 24px;
+}
+
+.wf-breath-line {
+  display: block;
+  transition: padding-left 0.18s ease, opacity 0.18s ease;
+}
+
+.wf-breath-line + .wf-breath-line {
+  margin-top: 2px;
+}
+
+.wf-breath-l0 {
+  padding-left: 0;
+}
+
+.wf-breath-indent .wf-breath-l1 {
+  padding-left: 1.55em;
+  opacity: 0.91;
+}
+
+.wf-breath-indent .wf-breath-l2 {
+  padding-left: 2.85em;
+  opacity: 0.85;
+}
+
+.wf-breath-flush .wf-breath-l1 {
+  padding-left: 0;
+  opacity: 0.94;
+}
+
+.wf-breath-flush .wf-breath-l2 {
+  padding-left: 0;
+  opacity: 0.90;
+}
+
+/* 静态分页模式：极柔和鼠标悬停聚焦 */
+.wf-hover-focus.wf-is-hovering .wf-sentence:not(.wf-is-hovered) {
+  opacity: 0.65;
+}
+
+.wf-hover-focus .wf-sentence.wf-is-hovered {
+  opacity: 1;
+}
+
+/* 方案 1：名师书边眉批（宽屏静谧悬浮在右侧留白处，绝不挤占或偏移正文列） */
+.wf-margin-note {
+  position: absolute;
+  left: calc(100% + 28px);
+  top: 7px;
+  width: 220px;
+  padding: 2px 0 2px 11px;
+  border-left: 1.5px solid var(--wf-margin-line);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 1.58;
+  letter-spacing: 0.01em;
+  color: var(--wf-margin-text);
+  opacity: 0.78;
+  cursor: default;
+  transition: opacity 0.22s ease, border-color 0.22s ease;
+}
+
+.wf-sentence:hover .wf-margin-note,
+.wf-sentence.wf-is-active .wf-margin-note {
+  opacity: 1;
+  border-left-color: var(--wf-accent);
+}
+
+.wf-margin-tag {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--wf-accent);
+  margin-right: 6px;
+  letter-spacing: 0.03em;
+}
+
+/* 窄屏或大行宽右侧留白不足时优雅降级：书边眉批自动收为段尾轻盈铅笔批注，永不裁字 */
+.wf-margin-inline .wf-margin-note {
+  position: static;
+  width: auto;
+  margin-top: 7px;
+  padding: 4px 0 4px 10px;
+  opacity: 0.85;
+}
+
+@media (max-width: 1140px) {
+  .wf-margin-note {
+    position: static;
+    width: auto;
+    margin-top: 7px;
+    padding: 4px 0 4px 10px;
+    opacity: 0.85;
+  }
+}
+
+/* ============================================================
+   方案 3：人物 / 概念悬停小词典（正文零染色，仅极淡圆点虚线）
+   ============================================================ */
+.wf-glossary-term {
+  position: relative;
+  display: inline;
+  border-bottom: 1.2px dotted var(--wf-glossary-line);
+  padding-bottom: 1px;
+  cursor: help;
+  border-radius: 2px;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.wf-glossary-term:hover {
+  background: var(--wf-accent-soft);
+  border-bottom-color: var(--wf-accent);
+}
+
+.wf-glossary-card {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 50%;
+  transform: translate(-50%, 4px);
+  width: 248px;
+  max-width: 76vw;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
+  color: var(--wf-text);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.16);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.58;
+  letter-spacing: 0;
+  text-align: left;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 45;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  white-space: normal;
+}
+
+.wf-glossary-term:hover .wf-glossary-card {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+
+/* 词典卡片视口防裁切：靠顶自动向下弹，靠左右边缘自动贴边对齐 */
+.wf-glossary-term[data-pos="bottom"] .wf-glossary-card,
+.wf-map-glossary-pill .wf-glossary-card {
+  bottom: auto;
+  top: calc(100% + 8px);
+  transform: translate(-50%, -4px);
+}
+
+.wf-glossary-term[data-pos="bottom"]:hover .wf-glossary-card,
+.wf-map-glossary-pill:hover .wf-glossary-card {
+  transform: translate(-50%, 0);
+}
+
+.wf-glossary-term[data-align="left"] .wf-glossary-card,
+.wf-map-glossary-pill[data-align="left"] .wf-glossary-card {
+  left: 0;
+  right: auto;
+  transform: translate(0, 4px);
+}
+
+.wf-glossary-term[data-align="left"][data-pos="bottom"] .wf-glossary-card,
+.wf-map-glossary-pill[data-align="left"] .wf-glossary-card {
+  transform: translate(0, -4px);
+}
+
+.wf-glossary-term[data-align="left"]:hover .wf-glossary-card,
+.wf-map-glossary-pill[data-align="left"]:hover .wf-glossary-card {
+  transform: translate(0, 0);
+}
+
+.wf-glossary-term[data-align="right"] .wf-glossary-card,
+.wf-map-glossary-pill[data-align="right"] .wf-glossary-card {
+  left: auto;
+  right: 0;
+  transform: translate(0, 4px);
+}
+
+.wf-glossary-term[data-align="right"][data-pos="bottom"] .wf-glossary-card,
+.wf-map-glossary-pill[data-align="right"] .wf-glossary-card {
+  transform: translate(0, -4px);
+}
+
+.wf-glossary-term[data-align="right"]:hover .wf-glossary-card,
+.wf-map-glossary-pill[data-align="right"]:hover .wf-glossary-card {
+  transform: translate(0, 0);
+}
+
+.wf-glossary-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.wf-glossary-card-term {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--wf-text);
+}
+
+.wf-glossary-card-role {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--wf-accent-soft);
+  color: var(--wf-accent);
+  white-space: nowrap;
+}
+
+.wf-glossary-card-brief {
+  color: var(--wf-muted);
+  font-size: 12px;
+}
+
+/* 书友热门划线与个人划线 */
+.wf-kw-popular {
+  border-bottom: 1.5px dashed var(--wf-popular-line);
+  padding-bottom: 1px;
+}
+
+.wf-bm-marker {
+  background: linear-gradient(to bottom, transparent 14%, rgba(232, 188, 72, 0.30) 14%, rgba(232, 188, 72, 0.30) 92%, transparent 92%);
+  border-radius: 3px;
+}
+
+.wf-bm-wave {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: rgba(196, 102, 72, 0.82);
+  text-underline-offset: 4px;
+}
+
+.wf-bm-line {
+  border-bottom: 1.8px solid rgba(56, 120, 156, 0.85);
+  padding-bottom: 1px;
+}
+
+.wf-note-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 7px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 11px;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+/* 句尾按需「AI 讲人话」按钮 */
+.wf-explain-trigger {
+  position: absolute;
+  right: 8px;
+  top: 10px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.wf-sentence:hover .wf-explain-trigger,
+.wf-explain-trigger.visible {
+  opacity: 0.72;
+}
+
+.wf-explain-trigger:hover {
+  opacity: 1 !important;
+}
+
+.wf-explain-inline {
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border-left: 2px solid transparent;
+  font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 12.5px;
+  line-height: 1.65;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* 中央三句专注窗 */
+@keyframes wfGentleFade {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.wf-trio-stage {
+  position: relative;
+  margin: 0 auto;
+  min-height: calc(100vh - 220px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.wf-trio-active {
+  animation: wfGentleFade 0.24s ease-out;
+}
+
+.wf-image-wrap {
+  margin: 24px 0;
+  text-align: center;
+}
+
+.wf-image-wrap img {
+  max-width: 100%;
+  max-height: 460px;
+  border-radius: 8px;
+  cursor: zoom-in;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+}
+
+/* 清晰操作说明提示条（每次点击/切换选项都给出清晰人话解释） */
+.wf-toast-explain {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(560px, 90vw);
+  padding: 9px 16px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  font-size: 12.5px;
+  line-height: 1.55;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+  backdrop-filter: blur(12px);
+  z-index: 90;
+  text-align: center;
+}
+
+/* 划词浮窗 */
+.wf-selection-menu {
+  position: fixed;
+  z-index: 70;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 8px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+  backdrop-filter: blur(12px);
+  transform: translate(-50%, -100%);
+  font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+/* 底部克制页脚 */
+.wf-chapter-footer {
+  margin-top: 42px;
+  padding-top: 18px;
+  border-top: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 12px;
+}
+
+/* 极简底部胶囊工具条 */
+.wf-floating-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.10);
+  backdrop-filter: blur(14px);
+  z-index: 25;
+  max-width: 94vw;
+  transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wf-divider-v {
+  width: 1px;
+  height: 15px;
+  background: currentColor;
+  opacity: 0.16;
+  margin: 0 3px;
+}
+
+/* 侧边抽屉与清晰选项说明 */
+.wf-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.22);
+  z-index: 50;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.wf-drawer-backdrop.left {
+  justify-content: flex-start;
+}
+
+.wf-drawer {
+  width: 420px;
+  max-width: 92vw;
+  height: 100%;
+  overflow-y: auto;
+  padding: 20px 22px;
+  border-left: 1px solid transparent;
+  box-shadow: -8px 0 32px rgba(0, 0, 0, 0.12);
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.wf-drawer-backdrop.left .wf-drawer {
+  border-left: none;
+  border-right: 1px solid transparent;
+  box-shadow: 8px 0 32px rgba(0, 0, 0, 0.12);
+}
+
+.wf-section {
+  padding-bottom: 15px;
+  border-bottom: 1px solid transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wf-section-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.wf-option-desc {
+  font-size: 11px;
+  line-height: 1.5;
+  opacity: 0.68;
+  margin-top: 2px;
+}
+
+.wf-mode-card {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.wf-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.wf-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.wf-font-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.wf-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.wf-toggle-row:hover {
+  border-color: var(--wf-accent);
+}
+
+/* 精致温润胶囊开关（替换刺眼的系统默认蓝色复选框） */
+.wf-toggle-row input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--wf-border);
+  background: rgba(128, 128, 128, 0.22);
+  flex-shrink: 0;
+  cursor: pointer;
+  margin: 0;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.wf-toggle-row input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wf-toggle-row input[type="checkbox"]:checked {
+  background: var(--wf-accent);
+  border-color: var(--wf-accent);
+}
+
+.wf-toggle-row input[type="checkbox"]:checked::after {
+  transform: translateX(16px);
+}
+
+.wf-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wf-slider-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.wf-input, .wf-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  outline: none;
+  font-family: inherit;
+}
+
+.wf-textarea {
+  min-height: 86px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.wf-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.30);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.wf-modal-card {
+  width: 460px;
+  max-width: 94vw;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  padding: 18px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.wf-note-card {
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.wf-catalog-item {
+  width: 100%;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wf-empty-box {
+  margin: 60px auto;
+  max-width: 480px;
+  padding: 28px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  text-align: center;
+  font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  line-height: 1.75;
+}

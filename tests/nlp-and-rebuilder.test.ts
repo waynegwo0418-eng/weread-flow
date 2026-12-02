@@ -1,0 +1,311 @@
+import { describe, expect, it } from 'vitest';
+import { processBlocksToSentences, splitIntoSentences } from '../src/content/nlp/sentence-splitter';
+import {
+  computeStrongSoftLines,
+  isTrueDialogueSentence,
+  reflowParagraph,
+  splitNarrativeRunBalanced,
+} from '../src/content/nlp/paragraph-reflow';
+import {
+  computeSafeCascadeMaxChars,
+  splitSentenceIntoBreathLines,
+} from '../src/content/nlp/breath-cascade';
+import { matchGlossaryInText } from '../src/content/nlp/glossary-matcher';
+import { rebuildBlocksFromCanvases, splitColumnsIfDoubleColumn } from '../src/content/extractors/canvas-rebuilder';
+import { findOverlapRangeInSentence } from '../src/content/weread/notes-bridge';
+import { resolveFontFamily } from '../src/content/ui/font-manager';
+import {
+  computeGoldenBandScrollDelta,
+  findSentenceAtGoldenLine,
+  getWarmRippleOpacity,
+} from '../src/content/ui/reading-focus';
+import type { CanvasGlyphRecord } from '../src/shared/types';
+
+describe('中文与中英混排智能分句引擎', () => {
+  it('能正确将长段落拆分为一句一段并保留闭合引号', () => {
+    const para =
+      '十八世纪以来，书籍习惯把很多字压在一段里。他说：“别急，先看看。”然而，这在屏幕上很累眼！你觉得呢？';
+    const res = splitIntoSentences(para);
+    expect(res).toEqual([
+      '十八世纪以来，书籍习惯把很多字压在一段里。',
+      '他说：“别急，先看看。”',
+      '然而，这在屏幕上很累眼！',
+      '你觉得呢？',
+    ]);
+  });
+
+  it('不误拆小数点、英文缩写、省略号和书名号', () => {
+    const para =
+      'Dr. Smith 在《深度阅读》中提到，3.14 秒的停顿很常见……但是 e.g. 这种缩写不能断开。下一句开始。';
+    const res = splitIntoSentences(para);
+    expect(res).toHaveLength(2);
+    expect(res[0]).toContain('Dr. Smith');
+    expect(res[0]).toContain('3.14');
+    expect(res[1]).toBe('下一句开始。');
+  });
+
+  it('引号内简短双句保持完整，闭合后正确断句', () => {
+    const para = '他说：“别急。先看看情况。”接着转身离开了。';
+    expect(splitIntoSentences(para)).toEqual(['他说：“别急。先看看情况。”', '接着转身离开了。']);
+  });
+});
+
+describe('v4.0 人物/概念悬停小词典精准匹配器', () => {
+  it('按最长词优先、不重叠且最多命中 4 处匹配正文中的人名与概念', () => {
+    const text = '马修在绿山墙农舍门口迎接安妮，玛丽拉和绿山墙的故事从此展开。';
+    const glossary = [
+      { term: '绿山墙', role: '农舍简称', brief: '卡斯伯特兄妹居住的农舍。' },
+      { term: '绿山墙农舍', role: '故事主舞台', brief: '位于阿冯利的一处安静农舍。' },
+      { term: '马修', role: '农舍主人', brief: '性格内向善良的老绅士。' },
+      { term: '安妮', role: '女主角', brief: '爱幻想的红发孤女。' },
+      { term: '玛丽拉', role: '女主人', brief: '外冷内热的务实姐姐。' },
+    ];
+    const spans = matchGlossaryInText(text, glossary);
+    expect(spans).toHaveLength(4);
+    expect(spans.map((s) => text.slice(s.start, s.end))).toEqual([
+      '马修',
+      '绿山墙农舍',
+      '安妮',
+      '玛丽拉',
+    ]);
+    for (let i = 1; i < spans.length; i++) {
+      expect(spans[i].start).toBeGreaterThanOrEqual(spans[i - 1].end);
+    }
+  });
+});
+
+describe('Canvas 坐标段落重建、划线跨句映射与真实字体解析', () => {
+  it('能将乱序 Canvas 字形按 Y 聚类 X 排序并识别标题与自然段', () => {
+    const glyphs: CanvasGlyphRecord[] = [
+      { canvasId: 'c1', text: '第三章', x: 100, y: 80, fontSize: 24, font: '24px serif', canvasWidth: 680, canvasHeight: 900, timestamp: 1 },
+      { canvasId: 'c1', text: '界。', x: 180, y: 150, fontSize: 16, font: '16px serif', canvasWidth: 680, canvasHeight: 900, timestamp: 2 },
+      { canvasId: 'c1', text: '你好世', x: 132, y: 151, fontSize: 16, font: '16px serif', canvasWidth: 680, canvasHeight: 900, timestamp: 3 },
+      { canvasId: 'c1', text: '新段落开始。', x: 132, y: 215, fontSize: 16, font: '16px serif', canvasWidth: 680, canvasHeight: 900, timestamp: 4 },
+    ];
+    expect(rebuildBlocksFromCanvases([glyphs])).toEqual([
+      { type: 'heading', text: '第三章', level: 2 },
+      { type: 'paragraph', text: '你好世界。' },
+      { type: 'paragraph', text: '新段落开始。' },
+    ]);
+  });
+
+  it('能检测并拆分双栏宽画布', () => {
+    const glyphs: CanvasGlyphRecord[] = [];
+    for (let i = 0; i < 15; i++) {
+      glyphs.push({ canvasId: 'c2', text: '左', x: 60 + (i % 5) * 20, y: 100 + Math.floor(i / 5) * 28, fontSize: 16, font: '16px serif', canvasWidth: 1000, canvasHeight: 800, timestamp: i });
+      glyphs.push({ canvasId: 'c2', text: '右', x: 620 + (i % 5) * 20, y: 100 + Math.floor(i / 5) * 28, fontSize: 16, font: '16px serif', canvasWidth: 1000, canvasHeight: 800, timestamp: 100 + i });
+    }
+    const cols = splitColumnsIfDoubleColumn(glyphs);
+    expect(cols).toHaveLength(2);
+  });
+
+  it('能正确映射句内划线与跨句长划线并解析 100% 真实字体', () => {
+    const s = '本质上，大脑并不是缺乏毅力，而是陷入了低唤醒状态。';
+    expect(findOverlapRangeInSentence(s, '低唤醒状态')).toEqual({ start: 19, end: 24 });
+    expect(resolveFontFamily('kaiti', '', '')).toContain('KaiTi');
+    expect(resolveFontFamily('fangsong', '', '')).toContain('FangSong');
+    expect(resolveFontFamily('imported:WF_Custom_MyFont', '', '')).toContain('"WF_Custom_MyFont"');
+  });
+});
+
+describe('v3.2 编辑级语篇边界 + 话题链回指 + DP 全局均衡分段引擎', () => {
+  it('严格按逻辑转折、对话、因果结论切分 180 字大段落，且连续同主题叙述自然成微段', () => {
+    const para =
+      '十八世纪以来，出版商为了节省纸张习惯把几百字压在一段里。这种做法沿用了两百多年。然而，放到今天的电子屏幕上，它却成了视觉拥挤的根源。一位读者曾苦笑道：“每个字我都认识，可刚看三行目光就飘走了。”说完他无奈地合上了书。其实这并非缺乏毅力，而是单调密文让大脑陷入了低唤醒状态。因此，重新顺应大脑节奏来排版至关重要。';
+    const units = reflowParagraph(para, 'editorial');
+    expect(units.map((u) => u.text)).toEqual([
+      '十八世纪以来，出版商为了节省纸张习惯把几百字压在一段里。这种做法沿用了两百多年。',
+      '然而，放到今天的电子屏幕上，它却成了视觉拥挤的根源。',
+      '一位读者曾苦笑道：“每个字我都认识，可刚看三行目光就飘走了。”',
+      '说完他无奈地合上了书。其实这并非缺乏毅力，而是单调密文让大脑陷入了低唤醒状态。',
+      '因此，重新顺应大脑节奏来排版至关重要。',
+    ]);
+    expect(units[2].isDialogue).toBe(true);
+    expect(units[3].isDialogue).toBe(false);
+  });
+
+  it('精准区分“夹心对话”与“短概念引号”，绝不误判', () => {
+    expect(isTrueDialogueSentence('“别动，”他低声说，“外面有人。”')).toBe(true);
+    expect(isTrueDialogueSentence('单调密文让大脑陷入了“低唤醒”状态。')).toBe(false);
+  });
+
+  it('DP 全局均衡切分：连续叙述消灭“92字+13字”孤儿尾句，输出匀称微段并保护回指词', () => {
+    const run = [
+      '春天的清晨总是带着一丝微凉的雾气，街道两旁的梧桐树刚抽出嫩绿的新芽。', // 33
+      '这种柔和的色彩让每一个路过的行人都忍不住放慢了脚步。', // 24 (回指“这种”)
+      '街角那家开了二十年的老面包店准时拉开了木门，空气里飘出淡淡的麦香。', // 33
+      '老板娘笑着把刚出炉的面包码上木架，准备迎接第一批熟客的到来。', // 30
+    ]; // 总计 120 字 -> 最优应切成 57 + 63，绝不拆开“这种”回指，也不留孤儿尾句
+    const groups = splitNarrativeRunBalanced(run);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]).toBe(run[0] + run[1]);
+    expect(groups[1]).toBe(run[2] + run[3]);
+  });
+
+  it('单句完整红线：80 字内绝不乱劈普通逗号；超 80 字复句仅在强语法处同块柔和换行', () => {
+    const normalLong =
+      '那个在雨夜里独自走过长街、手里提着一盏昏黄旧灯笼的老人，终于在巷口那扇紧闭的木门前停下了疲惫的脚步。';
+    expect(normalLong.length).toBeLessThan(80);
+    expect(computeStrongSoftLines(normalLong, 80)).toBeUndefined();
+
+    const mega =
+      '自十八世纪现代印刷术在欧洲大规模普及以来，出版商为了节省昂贵的纸张与排版工时习惯将几百字压在同一自然段里，然而这种习惯放到今天的电子屏幕上却成了让人视觉过载的根源，因此必须重新建立呼吸感。';
+    const softLines = computeStrongSoftLines(mega, 80);
+    expect(softLines).toBeDefined();
+    expect(softLines!.length).toBeGreaterThanOrEqual(2);
+    expect(softLines!.join('')).toBe(mega);
+  });
+
+  it('彻底杜绝引号前/句号前截断：Y 坐标偏移的右引号与句号以及孤立标点块自动回粘', () => {
+    // 复现真实截图：Canvas 中 `”` 纵坐标略微偏离 `激。` 所在行
+    const glyphs: CanvasGlyphRecord[] = [
+      { canvasId: 'c3', text: '我觉得你应该表示感', x: 100, y: 120, fontSize: 18, font: '18px serif', canvasWidth: 680, canvasHeight: 900, timestamp: 1 },
+      { canvasId: 'c3', text: '激', x: 100, y: 152, fontSize: 18, font: '18px serif', canvasWidth: 680, canvasHeight: 900, timestamp: 2 },
+      { canvasId: 'c3', text: '。', x: 118, y: 162, fontSize: 18, font: '18px serif', canvasWidth: 680, canvasHeight: 900, timestamp: 3 },
+      { canvasId: 'c3', text: '”', x: 136, y: 141, fontSize: 18, font: '18px serif', canvasWidth: 680, canvasHeight: 900, timestamp: 4 },
+    ];
+    const blocks = rebuildBlocksFromCanvases([glyphs]);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].text).toBe('我觉得你应该表示感激。”');
+
+    // 即使上游意外传入带零宽字符 \u200B / \u2060 或异体引号的孤立块或标题块，最终管线也能彻底清洗回粘
+    const processed = processBlocksToSentences(
+      [
+        { type: 'paragraph', text: '我觉得你应该表示感激\u200B。\u2060”' },
+        { type: 'heading', text: '\u200B＂' },
+        { type: 'paragraph', text: '\uFEFF。下一句开始。' },
+      ],
+      { reflowMode: 'editorial', splitOnSemicolon: false }
+    );
+    expect(processed).toHaveLength(2);
+    expect(processed[0].text).toBe('我觉得你应该表示感激。”＂。');
+    expect(processed[1].text).toBe('下一句开始。');
+  });
+});
+
+describe('v4.1 方案 5：中文意群呼吸断行引擎 (Semantic Breath Cascade)', () => {
+  it('能将《绿山墙的安妮》真实无逗号长句按自然语法气口切分，绝不劈词且保留 100% 原文与精确下标', () => {
+    const s1 = '那条棉缎布裙子是给你穿着上教堂和主日学校的。';
+    const lines1 = splitSentenceIntoBreathLines(s1);
+    expect(lines1.map((l) => l.text)).toEqual([
+      '那条棉缎布裙子',
+      '是给你穿着上教堂和主日学校的。',
+    ]);
+    expect(lines1.map((l) => l.level)).toEqual([0, 1]);
+    expect(lines1.map((l) => s1.slice(l.start, l.end)).join('')).toBe(s1);
+
+    const s3 = '你得到了这么多衣服，可以换掉你一直穿着的那些又紧又小的棉绒裙了，我觉得你应该表示感激。”';
+    const lines3 = splitSentenceIntoBreathLines(s3);
+    expect(lines3.length).toBe(4);
+    expect(lines3[0].text).toBe('你得到了这么多衣服，');
+    expect(lines3[0].level).toBe(0);
+    expect(lines3[lines3.length - 1].text).toBe('我觉得你应该表示感激。”');
+    expect(lines3[lines3.length - 1].level).toBe(1);
+    expect(lines3.every((l) => l.level <= 2)).toBe(true);
+    expect(lines3.map((l) => s3.slice(l.start, l.end)).join('')).toBe(s3);
+  });
+
+  it('不产生孤立短引出词（如“然而，”），也不拆分 16 字以内的流畅短句', () => {
+    const short = '她笑着点了点头，转身跑向绿山墙。';
+    expect(splitSentenceIntoBreathLines(short)).toHaveLength(1);
+
+    const lead = '然而，这种习惯在今天的电子屏幕上造成了极其严重的视觉拥挤障碍。';
+    const lines = splitSentenceIntoBreathLines(lead);
+    expect(lines[0].text.startsWith('然而，')).toBe(true);
+    expect(lines[0].text.length).toBeGreaterThan(6);
+    expect(lines.map((l) => l.text).join('')).toBe(lead);
+  });
+
+  it('v4.4 动态适配大字号与窄行宽，自动收紧意群上限防止浏览器二次硬折行', () => {
+    const standardCap = computeSafeCascadeMaxChars(620, 19.5, true);
+    const largeFontNarrowCap = computeSafeCascadeMaxChars(540, 24, true);
+    const flushCap = computeSafeCascadeMaxChars(540, 24, false);
+
+    expect(standardCap).toBe(18);
+    expect(largeFontNarrowCap).toBeLessThan(standardCap);
+    expect(largeFontNarrowCap).toBeGreaterThanOrEqual(10);
+    expect(flushCap).toBeGreaterThan(largeFontNarrowCap);
+
+    // 用收紧后的上限切分长句，每条意群都能稳稳一行排完
+    const s = '那条棉缎布裙子是给你穿着上教堂和主日学校的。';
+    const compactLines = splitSentenceIntoBreathLines(s, largeFontNarrowCap);
+    expect(compactLines.length).toBeGreaterThanOrEqual(2);
+    expect(compactLines.map((l) => l.text).join('')).toBe(s);
+  });
+});
+
+describe('v4.2 温润视线波纹与黄金上 1/3 视线托举 (#9)', () => {
+  it('非对称温润波纹：已读上文温润可读（68%~84%），当前句 100%，未读下文温和退后（48%~78%）', () => {
+    expect(getWarmRippleOpacity(5, 5)).toBe(1);
+    expect(getWarmRippleOpacity(4, 5)).toBe(0.84);
+    expect(getWarmRippleOpacity(3, 5)).toBe(0.76);
+    expect(getWarmRippleOpacity(0, 5)).toBe(0.68);
+    expect(getWarmRippleOpacity(6, 5)).toBe(0.78);
+    expect(getWarmRippleOpacity(7, 5)).toBe(0.58);
+    expect(getWarmRippleOpacity(10, 5)).toBe(0.48);
+    // 已读远文明显比未读远文通透，便于回瞄
+    expect(getWarmRippleOpacity(0, 5)).toBeGreaterThan(getWarmRippleOpacity(10, 5));
+  });
+
+  it('黄金上 1/3 视线带：处于 22%~50% 内纹丝不动，落入下半屏或过顶时平滑托回 34% 处', () => {
+    // 已处于舒适带 [220, 500]（视口高 1000）
+    expect(
+      computeGoldenBandScrollDelta({ viewportTop: 0, viewportHeight: 1000, elTop: 320, elBottom: 380 })
+    ).toBe(0);
+
+    // 落入下半屏（中心 590 > 500）-> 向下滚 220px，使其顶边落到 340px（34%）
+    expect(
+      computeGoldenBandScrollDelta({ viewportTop: 0, viewportHeight: 1000, elTop: 560, elBottom: 620 })
+    ).toBe(220);
+
+    // 向上回看超出 22% 上沿（顶边 120 < 220）-> 向上滚 -220px，使其顶边回到 340px（34%）
+    expect(
+      computeGoldenBandScrollDelta({ viewportTop: 0, viewportHeight: 1000, elTop: 120, elBottom: 180 })
+    ).toBe(-220);
+  });
+
+  it('v4.3 滚轮自动追焦：章首锁第一句、中段锁 34% 黄金线、带 ±8px 滞回防抖', () => {
+    const items = [
+      { idx: 0, top: 100, bottom: 170 },
+      { idx: 1, top: 190, bottom: 260 },
+      { idx: 2, top: 280, bottom: 370 },
+      { idx: 3, top: 390, bottom: 470 },
+    ];
+
+    // 章首 scrollTop=0 -> 黄金线在 140px，稳锁第 0 句
+    expect(
+      findSentenceAtGoldenLine({
+        viewportTop: 0,
+        viewportHeight: 1000,
+        scrollTop: 0,
+        currentIdx: 0,
+        items,
+      })
+    ).toBe(0);
+
+    // 向下滚动到中段 scrollTop=400 -> 黄金线在 340px，精准命中跨过 340px 的第 2 句
+    expect(
+      findSentenceAtGoldenLine({
+        viewportTop: 0,
+        viewportHeight: 1000,
+        scrollTop: 400,
+        currentIdx: 0,
+        items,
+      })
+    ).toBe(2);
+
+    // 滞回防抖：当前句 idx=2 底边 334px 离黄金线 340px 仅 6px（<= 8px），保持锁定不抖动
+    expect(
+      findSentenceAtGoldenLine({
+        viewportTop: 0,
+        viewportHeight: 1000,
+        scrollTop: 400,
+        currentIdx: 2,
+        items: [
+          { idx: 2, top: 260, bottom: 334 },
+          { idx: 3, top: 350, bottom: 430 },
+        ],
+      })
+    ).toBe(2);
+  });
+});

@@ -1,0 +1,21 @@
+{
+  "name": "weread-flow",
+  "version": "4.4.1",
+  "description": "WeRead Flow（阅息）— 微信读书网页版沉浸阅读助手 Chrome 插件",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "preact": "^10.25.4"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.310",
+    "esbuild": "^0.25.1",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.8"
+  }
+}
