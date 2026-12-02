@@ -1,16 +1,22 @@
-import { useEffect, useState } from 'preact/hooks';
-import { THEMES, type ThemePalette } from '../../shared/themes';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { THEME_ORDER, THEMES, type ThemePalette } from '../../shared/themes';
 import type {
   BookGenre,
+  CascadeDensity,
+  CascadeSplitStrategy,
   ReadingMode,
   ReflowMode,
-  ThemeId,
   UserSettings,
   WeReadBookMeta,
 } from '../../shared/types';
+import {
+  clearCustomBackground,
+  saveCustomBackgroundFile,
+  type CustomBgRecord,
+} from './bg-manager';
 import type { ImportedFontRecord } from './font-manager';
 import { FontStudio } from './FontStudio';
-import { IconClose } from './Icons';
+import { IconClose, IconUpload } from './Icons';
 
 export type DrawerTab = 'reading' | 'fonts' | 'ai';
 
@@ -20,9 +26,11 @@ interface SettingsDrawerProps {
   settings: UserSettings;
   theme: ThemePalette;
   bookMeta: WeReadBookMeta;
+  customBg: CustomBgRecord | null;
   importedFonts: ImportedFontRecord[];
   companionStatus: string;
   onChange: (next: UserSettings, explainToast?: string) => void;
+  onCustomBgChange: (next: CustomBgRecord | null) => void;
   onImportedFontsChange: (next: ImportedFontRecord[]) => void;
   onTriggerCompanion: (forceRefresh?: boolean) => void;
   onClose: () => void;
@@ -103,9 +111,11 @@ export function SettingsDrawer({
   settings,
   theme,
   bookMeta,
+  customBg,
   importedFonts,
   companionStatus,
   onChange,
+  onCustomBgChange,
   onImportedFontsChange,
   onTriggerCompanion,
   onClose,
@@ -113,6 +123,8 @@ export function SettingsDrawer({
   const [tab, setTab] = useState<DrawerTab>(initialTab);
   const [testMsg, setTestMsg] = useState('');
   const [testing, setTesting] = useState(false);
+  const [bgMsg, setBgMsg] = useState('');
+  const bgFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) setTab(initialTab);
@@ -155,6 +167,30 @@ export function SettingsDrawer({
       ...settings,
       ai: { ...settings.ai, ...partial },
     });
+  };
+
+  const handleUploadBg = async (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    setBgMsg('正在保存自定义背景图…');
+    try {
+      const rec = await saveCustomBackgroundFile(file);
+      onCustomBgChange(rec);
+      patch({ customBgEnabled: true }, `已启用你的自定义纸纹背景「${rec.name}」`);
+      setBgMsg(`已应用：${rec.name}`);
+    } catch (err) {
+      setBgMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      input.value = '';
+    }
+  };
+
+  const handleRemoveBg = async () => {
+    await clearCustomBackground();
+    onCustomBgChange(null);
+    patch({ customBgEnabled: false }, '已恢复内置真实纸纹背景');
+    setBgMsg('');
   };
 
   const handleTestAI = async () => {
@@ -271,36 +307,110 @@ export function SettingsDrawer({
               })}
 
               {settings.reflowMode === 'cascade' && (
-                <label class="wf-toggle-row" style={{ marginTop: '4px' }}>
-                  <div>
-                    <div style={{ fontWeight: 600 }}>意群轻阶梯缩进（关则为齐左诗行）</div>
-                    <div class="wf-option-desc">
-                      开启时句首齐左、后续意群轻缩进 1.5 字（最多 2 级），一眼分清主干与展开；关闭则所有意群整齐左对齐
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={settings.cascadeIndent}
-                    onChange={(e) => {
-                      const checked = (e.target as HTMLInputElement).checked;
-                      patch(
-                        { cascadeIndent: checked },
-                        checked
-                          ? '已开启「意群阶梯缩进」：句首齐左，承接意群轻退半步'
-                          : '已切至「意群齐左诗行」：所有短行整齐左对齐'
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 600 }}>意群断行自定义（彻底杜绝词中切断）</div>
+
+                  <div class="wf-grid-2">
+                    {(
+                      [
+                        {
+                          id: 'syntax' as CascadeSplitStrategy,
+                          title: '智能语法气口（推荐）',
+                          desc: '标点断行 + 超长无标点句仅在明确虚词/动词前断行，死守专名、成语与引号不劈词',
+                        },
+                        {
+                          id: 'punctuation' as CascadeSplitStrategy,
+                          title: '纯净标点断行',
+                          desc: '100% 仅在逗号、分号、冒号、破折号处断行，完全不切无标点短语，绝对严谨',
+                        },
+                      ] as const
+                    ).map((st) => {
+                      const active = settings.cascadeStrategy === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          class="wf-mode-card"
+                          style={activeCardStyle(active)}
+                          onClick={() =>
+                            patch(
+                              { cascadeStrategy: st.id },
+                              `已切至「${st.title.replace(/（.*?）/, '')}」：${st.desc}`
+                            )
+                          }
+                        >
+                          <span style={{ fontWeight: 600, fontSize: '12px', color: active ? theme.accent : theme.text }}>
+                            {st.title}
+                          </span>
+                          <span class="wf-option-desc">{st.desc}</span>
+                        </button>
                       );
-                    }}
-                  />
-                </label>
+                    })}
+                  </div>
+
+                  <div style={{ fontSize: '11.5px', color: theme.muted }}>每行节奏松紧度</div>
+                  <div class="wf-grid-3">
+                    {(
+                      [
+                        ['compact', '紧凑 (~14字)', '短促轻快，最省眼动'],
+                        ['balanced', '适中 (~18字)', '默认黄金单次注视广度'],
+                        ['relaxed', '舒展 (~24字)', '保留更长散文呼吸感'],
+                      ] as Array<[CascadeDensity, string, string]>
+                    ).map(([id, label, desc]) => {
+                      const active = settings.cascadeDensity === id;
+                      return (
+                        <button
+                          key={id}
+                          class="wf-btn"
+                          style={{
+                            ...activeCardStyle(active),
+                            justifyContent: 'center',
+                            padding: '7px 4px',
+                            fontSize: '11.5px',
+                            fontWeight: active ? 600 : 500,
+                            color: active ? theme.accent : theme.text,
+                          }}
+                          title={desc}
+                          onClick={() =>
+                            patch({ cascadeDensity: id }, `意群节奏已调至「${label}」：${desc}`)
+                          }
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <label class="wf-toggle-row">
+                    <div>
+                      <div style={{ fontWeight: 600 }}>意群轻阶梯缩进（关则为齐左诗行）</div>
+                      <div class="wf-option-desc">
+                        开启时句首齐左、后续意群轻缩进 1.5 字（最多 2 级），一眼分清主干与展开；关闭则所有意群整齐左对齐
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.cascadeIndent}
+                      onChange={(e) => {
+                        const checked = (e.target as HTMLInputElement).checked;
+                        patch(
+                          { cascadeIndent: checked },
+                          checked
+                            ? '已开启「意群阶梯缩进」：句首齐左，承接意群轻退半步'
+                            : '已切至「意群齐左诗行」：所有短行整齐左对齐'
+                        );
+                      }}
+                    />
+                  </label>
+                </div>
               )}
             </div>
 
             <div class="wf-section" style={{ borderColor: theme.border }}>
-              <div class="wf-section-title">3. 经典纸色与电子纸光学调光</div>
+              <div class="wf-section-title">3. 真实纸纹背景与电子纸光学调光</div>
               <div class="wf-grid-3">
-                {(['snow', 'ivory', 'ink'] as ThemeId[]).map((tid) => {
+                {THEME_ORDER.map((tid) => {
                   const t = THEMES[tid];
-                  const active = settings.theme === tid;
+                  const active = settings.theme === tid && !settings.customBgEnabled;
                   return (
                     <button
                       key={tid}
@@ -309,16 +419,22 @@ export function SettingsDrawer({
                         ...activeCardStyle(active),
                         alignItems: 'center',
                         textAlign: 'center',
+                        padding: '9px 6px',
                       }}
-                      onClick={() => patch({ theme: tid }, `已切至「${t.name}」：${t.desc}`)}
+                      onClick={() =>
+                        patch(
+                          { theme: tid, customBgEnabled: false },
+                          `已切至「${t.name}」：${t.desc}`
+                        )
+                      }
                     >
                       <span
                         style={{
                           width: '22px',
                           height: '22px',
                           borderRadius: '999px',
-                          backgroundColor: t.bg,
-                          border: `1px solid ${theme.border}`,
+                          backgroundColor: t.swatchBg,
+                          border: `1px solid ${t.swatchBorder}`,
                           marginBottom: '4px',
                         }}
                       />
@@ -328,6 +444,40 @@ export function SettingsDrawer({
                 })}
               </div>
               <div class="wf-option-desc">{THEMES[settings.theme].desc}</div>
+
+              {/* 自定义上传纸纹背景图 */}
+              <div style={{ display: 'flex', gap: '7px', marginTop: '2px' }}>
+                <input
+                  ref={bgFileRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  style={{ display: 'none' }}
+                  onChange={handleUploadBg}
+                />
+                <button
+                  class="wf-btn"
+                  style={{
+                    flex: 1,
+                    borderColor: settings.customBgEnabled ? theme.accent : theme.border,
+                    backgroundColor: settings.customBgEnabled ? theme.activeBg : theme.surface,
+                    color: settings.customBgEnabled ? theme.accent : theme.text,
+                  }}
+                  onClick={() => bgFileRef.current?.click()}
+                >
+                  <IconUpload size={13} />
+                  <span>{customBg ? `更换背景图（${customBg.name.slice(0, 12)}）` : '上传自定义纸纹/背景图'}</span>
+                </button>
+                {customBg && (
+                  <button
+                    class="wf-btn"
+                    style={{ borderColor: theme.border, backgroundColor: theme.surface, color: theme.muted }}
+                    onClick={handleRemoveBg}
+                  >
+                    恢复纸纹
+                  </button>
+                )}
+              </div>
+              {bgMsg && <div style={{ fontSize: '11.5px', color: theme.accent }}>{bgMsg}</div>}
 
               <div style={{ marginTop: '4px', fontSize: '12px', fontWeight: 600 }}>
                 一键光学护眼预设（独立于系统亮度）
@@ -751,6 +901,26 @@ export function SettingsDrawer({
                   value={settings.contentWidth}
                   onInput={(e) => patch({ contentWidth: Number((e.target as HTMLInputElement).value) })}
                 />
+              </div>
+
+              <div class="wf-slider-row">
+                <div class="wf-slider-head">
+                  <span>卷帘静止自动阅读语速（按 P 启停，[ / ] 调速）</span>
+                  <span>{settings.rollingBlindSpeed} 字/分</span>
+                </div>
+                <input
+                  type="range"
+                  min="180"
+                  max="680"
+                  step="20"
+                  value={settings.rollingBlindSpeed}
+                  onInput={(e) =>
+                    patch({ rollingBlindSpeed: Number((e.target as HTMLInputElement).value) })
+                  }
+                />
+                <div class="wf-option-desc">
+                  静读天下式卷帘刷新：页面文字绝对静止，柔和光线自顶向下滑过并无声刷新下一页，按每页实际字数自适应时长
+                </div>
               </div>
 
               <div class="wf-slider-row">

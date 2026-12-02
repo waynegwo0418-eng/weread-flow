@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { THEMES } from '../../shared/themes';
+import { THEME_ORDER, THEMES } from '../../shared/themes';
 import {
   loadBookQuotes,
   loadSentenceProgress,
@@ -28,6 +28,7 @@ import { computeSafeCascadeMaxChars } from '../nlp/breath-cascade';
 import { matchGlossaryInText } from '../nlp/glossary-matcher';
 import { processBlocksToSentences } from '../nlp/sentence-splitter';
 import { findOverlapRangeInSentence } from '../weread/notes-bridge';
+import { loadCustomBackground, type CustomBgRecord } from './bg-manager';
 import {
   getFontDisplayLabel,
   loadAndRegisterImportedFonts,
@@ -38,6 +39,7 @@ import { CatalogDrawer } from './CatalogDrawer';
 import { ChapterMapCard } from './ChapterMapCard';
 import {
   IconArrowLeft,
+  IconBlind,
   IconBookList,
   IconClose,
   IconNote,
@@ -56,6 +58,7 @@ import {
   findSentenceAtGoldenLine,
   getWarmRippleOpacity,
 } from './reading-focus';
+import { RollingBlindStage } from './RollingBlindStage';
 import { renderCleanSentenceSpans, SentenceBlock } from './SentenceBlock';
 import { SettingsDrawer, type DrawerTab } from './SettingsDrawer';
 
@@ -136,7 +139,10 @@ export function ReaderOverlay({
     Record<number, { loading?: boolean; text?: string }>
   >({});
   const [speaking, setSpeaking] = useState(false);
+  const [blindActive, setBlindActive] = useState(false);
+  const [blindPaused, setBlindPaused] = useState(false);
   const [savedQuotes, setSavedQuotes] = useState<SavedQuote[]>([]);
+  const [customBg, setCustomBg] = useState<CustomBgRecord | null>(null);
   const [importedFonts, setImportedFonts] = useState<ImportedFontRecord[]>([]);
   const [selectionMenu, setSelectionMenu] = useState<SelectionPopoverState | null>(null);
   const [thoughtDraft, setThoughtDraft] = useState<{ abstractText: string; content: string } | null>(null);
@@ -244,8 +250,31 @@ export function ReaderOverlay({
     );
   };
 
+  const toggleRollingBlind = () => {
+    if (totalCount === 0) return;
+    if (blindActive) {
+      setBlindActive(false);
+      setBlindPaused(false);
+      showExplainToast('已退出卷帘静止阅读，恢复常规阅读视图', 2000);
+    } else {
+      stopSpeech();
+      setPageIdx(Math.floor(activeIdxRef.current / settings.pagedSize));
+      setBlindActive(true);
+      setBlindPaused(false);
+      if (settings.zenMode) {
+        setZenPeekTop(false);
+        setZenPeekBottom(false);
+      }
+      showExplainToast(
+        `已开启「卷帘静止自动阅读」（${settings.rollingBlindSpeed} 字/分）：画面静止不滚动，点页面或按空格暂停，[ / ] 调速`,
+        3200
+      );
+    }
+  };
+
   useEffect(() => {
     loadAndRegisterImportedFonts().then(setImportedFonts);
+    loadCustomBackground().then(setCustomBg);
     const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener('resize', onResize, { passive: true });
     return () => window.removeEventListener('resize', onResize);
@@ -267,15 +296,16 @@ export function ReaderOverlay({
     [settings.fonts.bodyFont, settings.fonts.customBodyFontName, bookMeta.activeWeReadFont, importedFonts]
   );
 
-  // 动态计算当前字号+行宽下意群行的安全字数上限（杜绝大字号/窄行宽二次硬折行）
+  // 动态计算当前字号+行宽+用户松紧度下意群行的安全字数上限（杜绝大字号/窄行宽二次硬折行）
   const cascadeMaxChars = useMemo(
     () =>
       computeSafeCascadeMaxChars(
         settings.contentWidth,
         settings.fontSize,
-        settings.cascadeIndent
+        settings.cascadeIndent,
+        settings.cascadeDensity
       ),
-    [settings.contentWidth, settings.fontSize, settings.cascadeIndent]
+    [settings.contentWidth, settings.fontSize, settings.cascadeIndent, settings.cascadeDensity]
   );
 
   // 编辑级/意群呼吸重排（正文 100% 纯净无乱色）
@@ -284,8 +314,15 @@ export function ReaderOverlay({
       reflowMode: settings.reflowMode,
       splitOnSemicolon: settings.splitOnSemicolon,
       cascadeMaxChars,
+      cascadeStrategy: settings.cascadeStrategy,
     });
-  }, [chapter.blocks, settings.reflowMode, settings.splitOnSemicolon, cascadeMaxChars]);
+  }, [
+    chapter.blocks,
+    settings.reflowMode,
+    settings.splitOnSemicolon,
+    cascadeMaxChars,
+    settings.cascadeStrategy,
+  ]);
 
   // 合并：方案 1 书边眉批（锚点跨重排复用 + 相邻防重叠）+ 方案 3 人物/概念词典 + 划线 + 想法
   const sentences = useMemo<ProcessedSentence[]>(() => {
@@ -857,7 +894,11 @@ export function ReaderOverlay({
         else if (drawerOpen) setDrawerOpen(false);
         else if (catalogOpen) setCatalogOpen(false);
         else if (notesOpen) setNotesOpen(false);
-        else handleCloseOverlay();
+        else if (blindActive) {
+          setBlindActive(false);
+          setBlindPaused(false);
+          showExplainToast('已退出卷帘静止阅读', 1800);
+        } else handleCloseOverlay();
         return;
       }
 
@@ -869,6 +910,59 @@ export function ReaderOverlay({
         e.stopPropagation();
         toggleZenFullscreen();
         return;
+      }
+
+      // 快捷键 P：一键开启 / 退出静读天下式「卷帘刷新」自动阅读
+      if ((e.key === 'p' || e.key === 'P') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleRollingBlind();
+        return;
+      }
+
+      // 卷帘刷新模式下专属快捷键：空格暂停/继续，[ / ] 调速，← / → 翻页
+      if (blindActive) {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          e.stopPropagation();
+          setBlindPaused((p) => {
+            showExplainToast(!p ? '卷帘已暂停（按空格或点页面继续）' : '卷帘继续运行', 1600);
+            return !p;
+          });
+          return;
+        }
+        if ((e.key === '[' || e.key === ']') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          const nextSpd = Math.max(180, Math.min(680, settings.rollingBlindSpeed + (e.key === ']' ? 40 : -40)));
+          applySettings(
+            { ...settings, rollingBlindSpeed: nextSpd },
+            `卷帘刷新语速已调至 ${nextSpd} 字/分${e.key === ']' ? '（稍快）' : '（稍慢）'}`
+          );
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (pageIdx < totalPages - 1) {
+            setPageIdx(pageIdx + 1);
+            setActiveIdx((pageIdx + 1) * settings.pagedSize);
+          } else {
+            showExplainToast(onNavigate('next').hint);
+          }
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (pageIdx > 0) {
+            setPageIdx(pageIdx - 1);
+            setActiveIdx((pageIdx - 1) * settings.pagedSize);
+          } else {
+            showExplainToast(onNavigate('prev').hint);
+          }
+          return;
+        }
       }
 
       // 快捷键 S：0.2 秒圈点收藏当前句为金句（绝不拦截 Ctrl+S 保存网页）
@@ -980,6 +1074,7 @@ export function ReaderOverlay({
     pageIdx,
     totalCount,
     totalPages,
+    blindActive,
   ]);
 
   const progressRatio =
@@ -1042,15 +1137,6 @@ export function ReaderOverlay({
     />
   ) : null;
 
-  const paperGrainOpacity =
-    settings.theme === 'snow' ? '0.024' : settings.theme === 'ivory' ? '0.032' : '0.028';
-  const vignetteEdge =
-    settings.theme === 'snow'
-      ? 'rgba(42, 36, 28, 0.032)'
-      : settings.theme === 'ivory'
-        ? 'rgba(72, 54, 30, 0.052)'
-        : 'rgba(0, 0, 0, 0.24)';
-
   const opticalVeilStyle = useMemo(
     () => buildOpticalVeilStyle(settings.optical, settings.theme),
     [settings.optical, settings.theme]
@@ -1058,10 +1144,11 @@ export function ReaderOverlay({
 
   // #4 动态检测右侧留白是否足以完整放下 220px 书边眉批（28px 间距 + 220px 宽 + 16px 边距 = 264px）
   const hasWideMarginSpace = (viewportWidth - settings.contentWidth) / 2 >= 264;
+  const usingCustomBg = Boolean(settings.customBgEnabled && customBg?.dataUrl);
 
   const overlayClasses = [
     'wf-overlay',
-    settings.paperTexture ? 'wf-paper-texture' : '',
+    settings.paperTexture && !usingCustomBg ? `wf-paper-texture wf-paper-${theme.pattern}` : '',
     settings.zenMode ? 'wf-zen-active' : '',
     zenPeekTop ? 'wf-zen-peek-top' : '',
     zenPeekBottom ? 'wf-zen-peek-bottom' : '',
@@ -1076,6 +1163,7 @@ export function ReaderOverlay({
       style={{
         backgroundColor: theme.bg,
         color: theme.text,
+        ['--wf-bg' as string]: theme.bg,
         ['--wf-body-font' as string]: resolvedFont,
         ['--wf-surface' as string]: theme.surface,
         ['--wf-border' as string]: theme.border,
@@ -1083,17 +1171,38 @@ export function ReaderOverlay({
         ['--wf-muted' as string]: theme.muted,
         ['--wf-accent' as string]: theme.accent,
         ['--wf-accent-soft' as string]: theme.accentSoft,
+        ['--wf-spotlight-bar' as string]: theme.spotlightBar,
         ['--wf-margin-text' as string]: theme.marginNoteText,
         ['--wf-margin-line' as string]: theme.marginNoteLine,
         ['--wf-glossary-line' as string]: theme.glossaryUnderline,
         ['--wf-popular-line' as string]: theme.popularUnderline,
-        ['--wf-paper-grain' as string]: paperGrainOpacity,
-        ['--wf-vignette-edge' as string]: vignetteEdge,
-        ['--wf-quote-seal' as string]: settings.theme === 'ink' ? '#DC7F6B' : '#B54534',
+        ['--wf-paper-grain' as string]: theme.grainOpacity,
+        ['--wf-vignette-edge' as string]: theme.vignetteEdge,
+        ['--wf-quote-seal' as string]: theme.isDark ? '#DC7F6B' : '#B54534',
         ['--wf-quote-halo' as string]:
-          settings.theme === 'ink' ? 'rgba(220, 127, 107, 0.22)' : 'rgba(181, 69, 52, 0.16)',
+          theme.isDark ? 'rgba(220, 127, 107, 0.22)' : 'rgba(181, 69, 52, 0.16)',
       }}
     >
+      {/* 自定义纸纹背景图 + 清晰度护航薄纱 */}
+      {usingCustomBg && customBg?.dataUrl && (
+        <>
+          <div
+            class="wf-custom-bg-layer"
+            style={{ backgroundImage: `url("${customBg.dataUrl}")` }}
+            aria-hidden="true"
+          />
+          <div
+            class="wf-custom-bg-veil"
+            style={{
+              backgroundColor: theme.isDark
+                ? 'rgba(24, 25, 28, 0.72)'
+                : 'rgba(252, 249, 242, 0.68)',
+            }}
+            aria-hidden="true"
+          />
+        </>
+      )}
+
       {/* 电子纸与台灯光学调光覆盖帘（GPU 合成，绝不阻塞点击） */}
       {opticalVeilStyle && (
         <div class="wf-optical-veil" style={opticalVeilStyle} aria-hidden="true" />
@@ -1165,31 +1274,26 @@ export function ReaderOverlay({
           </div>
         </div>
 
-        {/* 右侧：3 套经典纸色圆点 + 笔记 + 刷新 + 设置 */}
+        {/* 右侧：6 套高清晰纸纹色圆点 + 笔记 + 刷新 + 全屏 + 设置 */}
         <div class="wf-header-right">
-          <div class="wf-swatch-group" title="切换经典纸色">
-            {(
-              [
-                ['snow', '#FCFBF8', '#D8D3C8'],
-                ['ivory', '#F5EFE2', '#D4C8B2'],
-                ['ink', '#1C1C1E', '#48484C'],
-              ] as Array<[ThemeId, string, string]>
-            ).map(([tid, bg, bd]) => {
-              const active = settings.theme === tid;
+          <div class="wf-swatch-group" title="切换真实纸纹主题">
+            {THEME_ORDER.map((tid) => {
+              const t = THEMES[tid];
+              const active = settings.theme === tid && !usingCustomBg;
               return (
                 <button
                   key={tid}
                   class="wf-swatch-dot"
                   style={{
-                    backgroundColor: bg,
-                    border: `1px solid ${bd}`,
+                    backgroundColor: t.swatchBg,
+                    border: `1px solid ${t.swatchBorder}`,
                     boxShadow: active ? `0 0 0 2px ${theme.bg}, 0 0 0 3.5px ${theme.accent}` : 'none',
                   }}
-                  title={`${THEMES[tid].name}：${THEMES[tid].desc}`}
+                  title={`${t.name}：${t.desc}`}
                   onClick={() =>
                     applySettings(
-                      { ...settings, theme: tid },
-                      `已切至「${THEMES[tid].name}」：${THEMES[tid].desc}`
+                      { ...settings, theme: tid, customBgEnabled: false },
+                      `已切至「${t.name}」：${t.desc}`
                     )
                   }
                 />
@@ -1474,6 +1578,60 @@ export function ReaderOverlay({
               </button>
             </div>
           </div>
+        ) : blindActive ? (
+          /* ===== 自动阅读方案 B：静读天下式「卷帘刷新」静止自动阅读 ===== */
+          <RollingBlindStage
+            chapterKey={chapter.chapterKey}
+            sentences={sentences}
+            pageIdx={pageIdx}
+            pagedSize={settings.pagedSize}
+            totalPages={totalPages}
+            paused={blindPaused}
+            suspended={Boolean(drawerOpen || catalogOpen || notesOpen || selectionMenu || thoughtDraft)}
+            zenMode={settings.zenMode}
+            speedCharsPerMin={settings.rollingBlindSpeed}
+            reflowMode={settings.reflowMode}
+            cascadeIndent={settings.cascadeIndent}
+            contentWidth={settings.contentWidth}
+            fontSize={settings.fontSize}
+            sentenceGap={settings.sentenceGap}
+            theme={theme}
+            showMarginNotes={settings.companion.showMarginNotes}
+            showGlossaryHover={settings.companion.showGlossaryHover}
+            showUserBookmarks={settings.showUserBookmarks}
+            showPopularHighlights={settings.showPopularHighlights}
+            enableOnDemandExplain={settings.companion.enableOnDemandExplain}
+            savedQuoteTextSet={savedQuoteTextSet}
+            navPrevLabel={navPrevLabel}
+            navNextLabel={navNextLabel}
+            onPageAdvance={(nextP) => {
+              setPageIdx(nextP);
+              setActiveIdx(nextP * settings.pagedSize);
+            }}
+            onTogglePause={() =>
+              setBlindPaused((p) => {
+                showExplainToast(!p ? '卷帘已暂停（点页面或按空格继续）' : '卷帘继续运行', 1600);
+                return !p;
+              })
+            }
+            onChangeSpeed={(delta) => {
+              const nextSpd = Math.max(180, Math.min(680, settings.rollingBlindSpeed + delta));
+              applySettings(
+                { ...settings, rollingBlindSpeed: nextSpd },
+                `卷帘刷新语速已调至 ${nextSpd} 字/分`
+              );
+            }}
+            onToggleQuote={handleToggleQuoteCb}
+            onOpenNotes={handleOpenNotesDrawer}
+            onRequestExplain={handleRequestExplainCb}
+            onDismissExplain={handleDismissExplainCb}
+            onNavigateChapter={(dir) => showExplainToast(onNavigate(dir).hint)}
+            onExitBlind={() => {
+              setBlindActive(false);
+              setBlindPaused(false);
+              showExplainToast('已退出卷帘静止阅读', 1800);
+            }}
+          />
         ) : settings.readingMode === 'trio' ? (
           /* ===== 视图 3：中央三句专注窗（0px 滚动，原地柔和淡换） ===== */
           (() => {
@@ -1891,6 +2049,20 @@ export function ReaderOverlay({
         <button
           class="wf-btn"
           style={{
+            color: blindActive ? theme.accent : theme.text,
+            backgroundColor: blindActive ? theme.activeBg : 'transparent',
+            fontWeight: blindActive ? 600 : 500,
+          }}
+          title="卷帘静止自动阅读（快捷键 P）：画面静止不滚动，柔和光线匀速扫过并刷新下一页"
+          onClick={toggleRollingBlind}
+        >
+          <IconBlind size={13} />
+          <span>{blindActive ? '退出卷帘' : '卷帘阅读'}</span>
+        </button>
+
+        <button
+          class="wf-btn"
+          style={{
             color: speaking ? theme.accent : theme.text,
             backgroundColor: speaking ? theme.activeBg : 'transparent',
           }}
@@ -1955,9 +2127,11 @@ export function ReaderOverlay({
         settings={settings}
         theme={theme}
         bookMeta={bookMeta}
+        customBg={customBg}
         importedFonts={importedFonts}
         companionStatus={companionStatus}
         onChange={applySettings}
+        onCustomBgChange={setCustomBg}
         onImportedFontsChange={setImportedFonts}
         onTriggerCompanion={(force) => fetchChapterCompanion(force)}
         onClose={() => setDrawerOpen(false)}

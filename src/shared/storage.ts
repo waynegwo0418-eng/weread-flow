@@ -21,7 +21,12 @@ function mergeSettings(saved?: Partial<UserSettings>): UserSettings {
     };
   }
   const validTheme =
-    saved.theme === 'snow' || saved.theme === 'ivory' || saved.theme === 'ink'
+    saved.theme === 'snow' ||
+    saved.theme === 'ivory' ||
+    saved.theme === 'parchment' ||
+    saved.theme === 'bamboo' ||
+    saved.theme === 'linen' ||
+    saved.theme === 'ink'
       ? saved.theme
       : DEFAULT_SETTINGS.theme;
   const validMode =

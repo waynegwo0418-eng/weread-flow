@@ -157,3 +157,24 @@ export function buildOpticalVeilStyle(
 
   return style;
 }
+
+/**
+ * 卷帘刷新自动阅读：根据当前静页的真实字数与用户语速，计算一页完整扫过的时长（毫秒）
+ * 确保短对话页不拖沓、密集史料页不赶人。
+ */
+export function computeBlindPageDurationMs(
+  pageTexts: string[],
+  speedCharsPerMin: number
+): number {
+  const safeSpeed = Math.max(180, Math.min(680, speedCharsPerMin || 340));
+  let totalChars = 0;
+  for (const t of pageTexts) {
+    for (const ch of t) {
+      if (/[\u4e00-\u9fff]/.test(ch)) totalChars += 1;
+      else if (/[A-Za-z0-9]/.test(ch)) totalChars += 0.5;
+      else if (/[，、；：。！？…—]/.test(ch)) totalChars += 0.45;
+    }
+  }
+  const ms = (Math.max(20, totalChars) / safeSpeed) * 60_000 + 1800;
+  return Math.round(Math.max(5500, Math.min(80000, ms)));
+}

@@ -189,3 +189,13 @@ export function IconZenExit({ size }: IconProps) {
     </svg>
   );
 }
+
+export function IconBlind({ size }: IconProps) {
+  return (
+    <svg {...base(size)}>
+      <rect x="4" y="4" width="16" height="16" rx="2" />
+      <line x1="4" y1="10" x2="20" y2="10" />
+      <path d="M9 14l3 3 3-3" />
+    </svg>
+  );
+}

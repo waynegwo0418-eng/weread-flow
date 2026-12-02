@@ -55,17 +55,91 @@
   transition: background-color 0.32s ease, color 0.32s ease;
 }
 
-/* #6：细腻宣纸微纹理 + 柔和台灯边角光晕（纯本地内联 SVG，零外链、不阻挡点击） */
+/* 6 套真实纸张纤维纹理（纯本地内联 SVG，零外链零版权风险，Retina 高清无损） */
 .wf-overlay.wf-paper-texture::before {
   content: "";
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 2;
-  opacity: var(--wf-paper-grain, 0.03);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  opacity: var(--wf-paper-grain, 0.04);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
   background-repeat: repeat;
-  background-size: 180px 180px;
+  background-size: 220px 220px;
+}
+
+/* 古籍棉纸：细密水平帘纹 + 手工长棉纤维感 */
+.wf-overlay.wf-paper-texture.wf-paper-cotton::before {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(128, 96, 52, 0.24) 0px,
+      rgba(128, 96, 52, 0.24) 1px,
+      transparent 1px,
+      transparent 16px
+    ),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.04 0.72' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23f)' opacity='1'/%3E%3C/svg%3E");
+  background-size: 100% 16px, 240px 240px;
+}
+
+/* 复古羊皮：手工有机微云斑 + 温润纸纤维 */
+.wf-overlay.wf-paper-texture.wf-paper-parchment::before {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320' viewBox='0 0 320 320'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.035' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23p)' opacity='0.85'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)' opacity='0.75'/%3E%3C/svg%3E");
+  background-size: 320px 320px, 180px 180px;
+}
+
+/* 松烟竹青：微纵横竹纸细丝 */
+.wf-overlay.wf-paper-texture.wf-paper-bamboo::before {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(44, 88, 62, 0.16) 0px,
+      rgba(44, 88, 62, 0.16) 1px,
+      transparent 1px,
+      transparent 22px
+    ),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.68' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23b)' opacity='0.9'/%3E%3C/svg%3E");
+  background-size: 22px 100%, 220px 220px;
+}
+
+/* 亚麻素灰：精装书布精致经纬织纹 */
+.wf-overlay.wf-paper-texture.wf-paper-linen::before {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(36, 40, 48, 0.22) 0px,
+      rgba(36, 40, 48, 0.22) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(36, 40, 48, 0.18) 0px,
+      rgba(36, 40, 48, 0.18) 1px,
+      transparent 1px,
+      transparent 5px
+    );
+  background-size: 5px 5px, 5px 5px;
+}
+
+/* 用户上传自定义纸纹背景图 + 清晰度护航薄纱 */
+.wf-custom-bg-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-position: center;
+  background-repeat: repeat;
+  background-size: cover;
+}
+
+.wf-custom-bg-veil {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
 }
 
 .wf-overlay.wf-paper-texture::after {
@@ -521,22 +595,22 @@
 
 .wf-breath-indent .wf-breath-l1 {
   padding-left: 1.55em;
-  opacity: 0.91;
+  opacity: 0.97;
 }
 
 .wf-breath-indent .wf-breath-l2 {
   padding-left: 2.85em;
-  opacity: 0.85;
+  opacity: 0.95;
 }
 
 .wf-breath-flush .wf-breath-l1 {
   padding-left: 0;
-  opacity: 0.94;
+  opacity: 0.98;
 }
 
 .wf-breath-flush .wf-breath-l2 {
   padding-left: 0;
-  opacity: 0.90;
+  opacity: 0.96;
 }
 
 /* 静态分页模式：极柔和鼠标悬停聚焦 */
@@ -871,6 +945,81 @@
 
 .wf-trio-active {
   animation: wfGentleFade 0.24s ease-out;
+}
+
+/* ============================================================
+   自动阅读方案 B：静读天下式「卷帘刷新」静止阅读舞台
+   画面文字 100% 静止不滚，60fps 柔和光线从顶到底滑过并无声刷新下一页
+   ============================================================ */
+.wf-blind-wrap {
+  position: relative;
+  margin: 0 auto;
+  cursor: pointer;
+}
+
+.wf-blind-stage {
+  position: relative;
+  min-height: 460px;
+  padding: 6px 0 18px;
+}
+
+.wf-blind-layer {
+  width: 100%;
+}
+
+.wf-blind-next {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background-color: var(--wf-bg);
+  clip-path: inset(0 0 calc(100% - var(--wf-blind-pct, 0%)) 0);
+  will-change: clip-path;
+  pointer-events: none;
+}
+
+.wf-blind-next-inner {
+  opacity: 0.80;
+}
+
+.wf-blind-curtain-bar {
+  position: absolute;
+  left: -12px;
+  right: -12px;
+  top: var(--wf-blind-pct, 0%);
+  height: 2px;
+  z-index: 5;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--wf-spotlight-bar, var(--wf-accent)) 14%,
+    var(--wf-spotlight-bar, var(--wf-accent)) 86%,
+    transparent 100%
+  );
+  box-shadow: 0 4px 16px rgba(143, 100, 46, 0.26);
+}
+
+.wf-blind-curtain-bar.paused {
+  opacity: 0.45;
+  border-top: 1px dashed var(--wf-accent);
+  background: transparent;
+  box-shadow: none;
+}
+
+.wf-blind-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
+  font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 12px;
+  color: var(--wf-muted);
+  cursor: default;
 }
 
 .wf-image-wrap {

@@ -1,4 +1,9 @@
-import type { ExtractedBlock, ProcessedSentence, ReflowMode } from '../../shared/types';
+import type {
+  CascadeSplitStrategy,
+  ExtractedBlock,
+  ProcessedSentence,
+  ReflowMode,
+} from '../../shared/types';
 import { splitSentenceIntoBreathLines } from './breath-cascade';
 import { reflowParagraph } from './paragraph-reflow';
 import {
@@ -90,6 +95,7 @@ export function processBlocksToSentences(
     reflowMode?: ReflowMode;
     splitOnSemicolon: boolean;
     cascadeMaxChars?: number;
+    cascadeStrategy?: CascadeSplitStrategy;
   }
 ): ProcessedSentence[] {
   const mode: ReflowMode = options.reflowMode ?? 'cascade';
@@ -183,7 +189,10 @@ export function processBlocksToSentences(
     softLines: mode === 'cascade' ? undefined : item.softLines,
     breathLines:
       mode === 'cascade' && item.type === 'sentence'
-        ? splitSentenceIntoBreathLines(item.text, options.cascadeMaxChars ?? 18)
+        ? splitSentenceIntoBreathLines(item.text, {
+            maxVisualLen: options.cascadeMaxChars ?? 18,
+            strategy: options.cascadeStrategy ?? 'syntax',
+          })
         : undefined,
     glossarySpans: [],
     popularRanges: [],

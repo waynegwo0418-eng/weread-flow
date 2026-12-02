@@ -1,6 +1,8 @@
 export type ReadingMode = 'spotlight' | 'paged' | 'trio' | 'free';
 export type ReflowMode = 'cascade' | 'editorial' | 'strict' | 'original';
-export type ThemeId = 'snow' | 'ivory' | 'ink';
+export type CascadeSplitStrategy = 'syntax' | 'punctuation';
+export type CascadeDensity = 'compact' | 'balanced' | 'relaxed';
+export type ThemeId = 'snow' | 'ivory' | 'parchment' | 'bamboo' | 'linen' | 'ink';
 export type BookGenre = 'auto' | 'fiction' | 'nonfiction' | 'history';
 export type ResolvedGenre = 'fiction' | 'nonfiction' | 'history';
 export type WeReadLayoutMode = 'scroll' | 'horizontal' | 'unknown';
@@ -57,7 +59,15 @@ export interface UserSettings {
   reflowMode: ReflowMode;
   /** 意群呼吸断行下是否开启阶梯缩进（关闭则为齐左诗行） */
   cascadeIndent: boolean;
+  /** 意群断行策略：智能语法气口 | 纯净标点断行（100% 不切无标点词组） */
+  cascadeStrategy: CascadeSplitStrategy;
+  /** 意群每行节奏松紧：紧凑(~14字) | 适中(~18字) | 舒展(~24字) */
+  cascadeDensity: CascadeDensity;
   theme: ThemeId;
+  /** 是否启用本地上传的自定义纸纹背景图 */
+  customBgEnabled: boolean;
+  /** 卷帘刷新自动阅读速度（基准字/分，180 ~ 680，按每页真实字数自适应） */
+  rollingBlindSpeed: number;
   splitOnSemicolon: boolean;
   hoverSoftFocusInPaged: boolean;
   showUserBookmarks: boolean;
@@ -88,7 +98,11 @@ export const DEFAULT_SETTINGS: UserSettings = {
   readingMode: 'spotlight',
   reflowMode: 'cascade',
   cascadeIndent: true,
+  cascadeStrategy: 'syntax',
+  cascadeDensity: 'balanced',
   theme: 'ivory',
+  customBgEnabled: false,
+  rollingBlindSpeed: 340,
   splitOnSemicolon: false,
   hoverSoftFocusInPaged: true,
   showUserBookmarks: true,

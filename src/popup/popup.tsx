@@ -100,7 +100,7 @@ function PopupApp() {
             color: '#1C4B61',
           }}
         >
-          v4.5
+          v5.0
         </span>
       </div>
 
@@ -199,9 +199,9 @@ function PopupApp() {
           lineHeight: 1.75,
         }}
       >
-        <div><strong>Alt + R</strong>：开关阅息 · <strong>F</strong>：真全屏纯净 · <strong>S</strong>：圈点金句</div>
-        <div><strong>滚轮 / 空格 / ↑↓</strong>：黄金视线追焦 · <strong>双击句子</strong>：收藏金句</div>
-        <div><strong>← / →</strong>：翻页或切章 · <strong>Esc</strong>：退出全屏 / 回原版</div>
+        <div><strong>Alt + R</strong>：开关阅息 · <strong>F</strong>：真全屏 · <strong>P</strong>：卷帘自动阅读</div>
+        <div><strong>S / 双击</strong>：圈点金句 · <strong>[ / ]</strong>：卷帘调速 · <strong>滚轮</strong>：追焦</div>
+        <div><strong>← / →</strong>：翻页或切章 · <strong>Esc</strong>：退出卷帘 / 全屏 / 原版</div>
       </div>
 
       {notice && <div style={{ fontSize: '11px', color: '#A33C29' }}>{notice}</div>}

@@ -16,10 +16,12 @@ import { findOverlapRangeInSentence } from '../src/content/weread/notes-bridge';
 import { resolveFontFamily } from '../src/content/ui/font-manager';
 import {
   buildOpticalVeilStyle,
+  computeBlindPageDurationMs,
   computeGoldenBandScrollDelta,
   findSentenceAtGoldenLine,
   getWarmRippleOpacity,
 } from '../src/content/ui/reading-focus';
+import { THEME_ORDER, THEMES } from '../src/shared/themes';
 import type { CanvasGlyphRecord } from '../src/shared/types';
 
 describe('中文与中英混排智能分句引擎', () => {
@@ -325,5 +327,64 @@ describe('v4.2 温润视线波纹与黄金上 1/3 视线托举 (#9)', () => {
     expect(nightInk!.backdropFilter).toContain('brightness(80%)');
     expect(nightInk!.mixBlendMode).toBeUndefined();
     expect(nightInk!.backgroundColor).toContain('rgba(');
+  });
+
+  it('v5.0 防劈词意群断行 v2：保护古人名、年代括号、成语与短引号，并支持纯净标点模式与三档松紧', () => {
+    const historySent =
+      '弘光元年(1645)二月正式下诏“谥皇太子慈烺曰献愍，永王慈焕曰悼，定王慈灿曰哀”，借以掩人耳目，杜绝民望。';
+    const lines = splitSentenceIntoBreathLines(historySent, {
+      maxVisualLen: 18,
+      strategy: 'syntax',
+    });
+    expect(lines.map((l) => l.text).join('')).toBe(historySent);
+    // 确保专名、年代括号、成语绝不被从中间劈开
+    const joinedCheck = (token: string) => lines.some((l) => l.text.includes(token));
+    expect(joinedCheck('弘光元年(1645)二月')).toBe(true);
+    expect(joinedCheck('慈烺')).toBe(true);
+    expect(joinedCheck('慈焕')).toBe(true);
+    expect(joinedCheck('慈灿')).toBe(true);
+    expect(joinedCheck('掩人耳目')).toBe(true);
+
+    // 纯净标点模式：无逗号的 22 字完整句保持一整行，100% 绝不切词
+    const noComma = '那条棉缎布裙子是给你穿着上教堂和主日学校的。';
+    const punctOnly = splitSentenceIntoBreathLines(noComma, {
+      maxVisualLen: 16,
+      strategy: 'punctuation',
+    });
+    expect(punctOnly).toHaveLength(1);
+    expect(punctOnly[0].text).toBe(noComma);
+
+    // 三档松紧度动态字宽上限
+    expect(computeSafeCascadeMaxChars(680, 19, true, 'compact')).toBe(14);
+    expect(computeSafeCascadeMaxChars(680, 19, true, 'balanced')).toBe(18);
+    expect(computeSafeCascadeMaxChars(680, 19, true, 'relaxed')).toBeGreaterThan(18);
+  });
+
+  it('v5.0 六套真实纸纹主题完备且卷帘刷新按页字数自适应计算时长', () => {
+    expect(THEME_ORDER).toHaveLength(6);
+    for (const id of THEME_ORDER) {
+      expect(THEMES[id]).toBeDefined();
+      expect(THEMES[id].pattern).toBeTruthy();
+    }
+
+    const shortPageMs = computeBlindPageDurationMs(['她笑了笑。', '转身离开。'], 340);
+    const densePageMs = computeBlindPageDurationMs(
+      [
+        '弘光元年(1645)二月正式下诏“谥皇太子慈烺曰献愍，永王慈焕曰悼，定王慈灿曰哀”，借以掩人耳目，杜绝民望。',
+        '那条棉缎布裙子是给你穿着上教堂和主日学校的。我希望你能保持它们的整洁和干净，别扯破了。',
+        '你得到了这么多衣服，可以换掉你一直穿着的那些又紧又小的棉绒裙了，我觉得你应该表示感激。',
+      ],
+      340
+    );
+    const fasterMs = computeBlindPageDurationMs(
+      [
+        '那条棉缎布裙子是给你穿着上教堂和主日学校的。我希望你能保持它们的整洁和干净，别扯破了。',
+        '你得到了这么多衣服，可以换掉你一直穿着的那些又紧又小的棉绒裙了，我觉得你应该表示感激。',
+      ],
+      560
+    );
+    expect(shortPageMs).toBeGreaterThanOrEqual(5500);
+    expect(densePageMs).toBeGreaterThan(shortPageMs * 2);
+    expect(fasterMs).toBeLessThan(densePageMs);
   });
 });

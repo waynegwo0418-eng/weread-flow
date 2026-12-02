@@ -1,5 +1,8 @@
 import { stripInvisibleChars } from './punct-utils';
 
+export type CascadeSplitStrategy = 'syntax' | 'punctuation';
+export type CascadeDensity = 'compact' | 'balanced' | 'relaxed';
+
 export interface BreathLine {
   text: string;
   /** 在原句中的精确起始下标（用于划线、热门标注与词典精准映射） */
@@ -10,31 +13,45 @@ export interface BreathLine {
   level: 0 | 1 | 2;
 }
 
+export interface BreathCascadeOptions {
+  /** 单行视觉字数上限（默认 18） */
+  maxVisualLen?: number;
+  /** 断行策略：'syntax' 智能语法气口（默认） | 'punctuation' 仅按标点断行（100% 绝不切无标点短语） */
+  strategy?: CascadeSplitStrategy;
+}
+
 const CLOSING_PUNCT = /^[”’"'』」》】）\]\)。！？!?；;：:，,、…—]+/;
 const TRAILING_PUNCT_ONLY = /^[”’"'』」》】）\]\)。！？!?；;：:，,、…—\s]+$/;
+const SINGLE_CJK_RE = /^[\u4e00-\u9fff]$/;
+const NUM_PREFIX_RE = /^(?:[0-9]+(?:\.[0-9]+)?|[一二三四五六七八九十百千万亿两几每第]+)$/;
+const NUM_UNIT_RE = /^(?:年|月|日|天|岁|次|个|条|件|位|名|人|回|章|节|卷|本|页|层|步|分|秒|元|两|里|丈|尺|寸|斤|世纪|年代|元年|余|多)$/;
 
-/** 中文高概率语意气口词（在这些词之前断开最符合自然朗读与眼动停顿） */
+/**
+ * 明确且高置信度的汉语语法气口词（在这些词之前断开符合自然主谓/状动停顿）
+ * 注意：故意不包含易与名词粘连的普通单字实词，确保绝不劈开专名与复合名词。
+ */
 const PIVOT_BEFORE = new Set([
-  '是', '就是', '正是', '不是', '也是', '却是', '便是', '还是', '都是',
-  '把', '被', '将', '向', '从', '对', '给', '为', '为了', '用', '在', '于', '与', '同', '跟',
-  '而', '而且', '并', '并且', '却', '就', '才', '便', '也', '都', '还', '又', '再',
-  '但', '但是', '不过', '然而', '可是', '只是', '所以', '因此', '于是', '因为', '由于', '如果', '只要', '虽然', '即使', '无论',
-  '可以', '能够', '应该', '必须', '需要', '已经', '正在', '终于', '立刻', '突然', '逐渐', '开始', '继续', '准备', '决定',
-  '觉得', '认为', '希望', '发现', '知道', '以为', '相信', '明白', '记得', '看到', '听到', '感到', '问道', '说道',
+  '是', '就是', '正是', '不是', '也是', '却是', '便是', '还是', '都是', '乃是',
+  '把', '被', '将', '向', '从', '对', '对于', '给', '为', '为了', '由于', '关于', '按照', '通过', '在', '于', '与', '同', '跟',
+  '而', '而且', '并', '并且', '却', '就', '才', '便', '也', '都', '还', '又', '再', '甚至', '或者', '还是',
+  '但', '但是', '不过', '然而', '可是', '只是', '所以', '因此', '于是', '因为', '如果', '只要', '虽然', '即使', '无论', '尽管',
+  '可以', '能够', '应该', '必须', '需要', '已经', '正在', '终于', '立刻', '突然', '逐渐', '开始', '继续', '准备', '决定', '试图', '企图', '正式', '连忙', '赶紧',
+  '觉得', '认为', '希望', '发现', '知道', '以为', '相信', '明白', '记得', '看到', '听到', '感到', '问道', '说道', '告诉', '决定',
   '那些', '这些', '那个', '这个', '这样', '那样', '所有', '一切',
 ]);
 
-/** 在这些虚词之后断开较安全（用于兜底切分超长无标点修饰语） */
-const PIVOT_AFTER = new Set(['的', '地', '得', '了', '着', '过', '时', '后', '中', '里', '上', '下', '前']);
+/** 在这些虚词之后断开较安全（用于超长无标点定语/状语后衔接中心语） */
+const PIVOT_AFTER = new Set(['的', '地', '得', '了', '着', '过', '时', '后', '中', '里']);
 
-/** 逻辑重起标志：新意群以此开头时，层级回归 1（不再继续往右缩进） */
+/** 逻辑重起标志：新意群以此开头时，层级回归 1 */
 const CLAUSE_RESET_RE =
-  /^(?:但是|可是|然而|不过|但|却|所以|因此|于是|因而|其实|事实上|不过|而且|并且|此外|另外|同时|因为|由于|如果|假如|要是|只要|虽然|尽管|即使|哪怕|我觉得|我认为|我希望|我以为|我想|他说|她说|我想|换句话说|也就是说|总之|归根结底)/;
+  /^(?:但是|可是|然而|不过|但|却|所以|因此|于是|因而|其实|事实上|而且|并且|此外|另外|同时|因为|由于|如果|假如|要是|只要|虽然|尽管|即使|哪怕|我觉得|我认为|我希望|我以为|我想|他说|她说|换句话说|也就是说|总之|归根结底)/;
 
 interface WordSegment {
   text: string;
   start: number;
   end: number;
+  atomic?: boolean;
 }
 
 let cachedSegmenter: Intl.Segmenter | null | undefined;
@@ -69,11 +86,129 @@ function segmentWords(clause: string): WordSegment[] {
 
   // 无 Intl.Segmenter 时的兜底：按标点与中英文词块切分
   const out: WordSegment[] = [];
-  const re = /[A-Za-z0-9]+(?:[.'-][A-Za-z0-9]+)*|[\u4e00-\u9fff]{1,2}|[^\u4e00-\u9fffA-Za-z0-9]/g;
+  const re = /[A-Za-z0-9]+(?:[.'-][A-Za-z0-9]+)*|[\u4e00-\u9fff]+|[^\u4e00-\u9fffA-Za-z0-9]/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(clause)) !== null) {
     out.push({ text: m[0], start: m.index, end: m.index + m[0].length });
   }
+  return out;
+}
+
+/**
+ * 核心防劈词胶合层：
+ * 1. 将括号 (...) / （...） / 《...》 / 【...】 及短引号 “...” (<=14字) 整体锁成不可拆原子块；
+ * 2. 将数字/中文数词与紧随的量词/年号/括号年份粘合（如 弘光元年(1645)二月、三件）；
+ * 3. 将 Intl.Segmenter 拆散的连续非虚词单汉字粘合（如 慈 + 烺 -> 慈烺、棉 + 缎 + 布 -> 棉缎布），
+ *    杜绝从古人名、复合名词、四字成语中间切断。
+ */
+function glueAtomicTokens(rawWords: WordSegment[]): WordSegment[] {
+  if (rawWords.length <= 1) return rawWords;
+
+  // 第一轮：把括号、书名号、短引号整体锁成原子块
+  const bracketGlued: WordSegment[] = [];
+  let i = 0;
+  while (i < rawWords.length) {
+    const cur = rawWords[i];
+    const ch = cur.text;
+
+    const closeMap: Record<string, string> = {
+      '（': '）',
+      '(': ')',
+      '《': '》',
+      '【': '】',
+      '“': '”',
+      '『': '』',
+      '「': '」',
+    };
+    const expectedClose = closeMap[ch];
+
+    if (expectedClose) {
+      let j = i + 1;
+      let accText = cur.text;
+      let foundClose = false;
+      const isQuote = ch === '“' || ch === '『' || ch === '「';
+      while (j < rawWords.length) {
+        accText += rawWords[j].text;
+        if (rawWords[j].text.includes(expectedClose)) {
+          foundClose = true;
+          break;
+        }
+        // 长引号（超过 14 字的整段对白）不锁成一整块，保留内部语法呼吸空间
+        if (isQuote && accText.length > 14) break;
+        j++;
+      }
+      if (foundClose && (!isQuote || accText.length <= 14)) {
+        bracketGlued.push({
+          text: accText,
+          start: cur.start,
+          end: rawWords[j].end,
+          atomic: true,
+        });
+        i = j + 1;
+        continue;
+      }
+    }
+
+    bracketGlued.push({ ...cur });
+    i++;
+  }
+
+  // 第二轮：将紧邻的括号注释（如 弘光元年 + (1645) + 二月）以及数词+量词胶合
+  const numGlued: WordSegment[] = [];
+  for (const tok of bracketGlued) {
+    const prev = numGlued[numGlued.length - 1];
+    if (prev) {
+      // 前词 + (1645) 年份/注释括号粘合
+      if (/^[（(]\d{2,4}[)）]$/.test(tok.text)) {
+        prev.text += tok.text;
+        prev.end = tok.end;
+        prev.atomic = true;
+        continue;
+      }
+      // 刚粘完年份括号，后面紧跟“二月/初三/春/秋”等时间词一并粘合
+      if (/[)）]$/.test(prev.text) && /^(?:[一二三四五六七八九十正腊冬春夏秋初]+[月日]?|\d+月)$/.test(tok.text)) {
+        prev.text += tok.text;
+        prev.end = tok.end;
+        prev.atomic = true;
+        continue;
+      }
+      // 数词 + 量词粘合
+      if (NUM_PREFIX_RE.test(prev.text) && NUM_UNIT_RE.test(tok.text)) {
+        prev.text += tok.text;
+        prev.end = tok.end;
+        prev.atomic = true;
+        continue;
+      }
+    }
+    numGlued.push({ ...tok });
+  }
+
+  // 第三轮：把连续的非虚词单汉字胶合（拯救 慈|烺、棉|缎|布、献|愍 等被分词器切碎的专名与复合词）
+  const out: WordSegment[] = [];
+  for (const tok of numGlued) {
+    const prev = out[out.length - 1];
+    const isSingleSolid = (s: string) =>
+      SINGLE_CJK_RE.test(s) && !PIVOT_BEFORE.has(s) && !PIVOT_AFTER.has(s);
+
+    if (
+      prev &&
+      !prev.atomic &&
+      !tok.atomic &&
+      isSingleSolid(tok.text) &&
+      (isSingleSolid(prev.text) ||
+        (prev.text.length <= 3 &&
+          /^[\u4e00-\u9fff]+$/.test(prev.text) &&
+          !PIVOT_BEFORE.has(prev.text) &&
+          !PIVOT_AFTER.has(prev.text)))
+    ) {
+      prev.text += tok.text;
+      prev.end = tok.end;
+      continue;
+    }
+
+    out.push({ ...tok });
+  }
+
   return out;
 }
 
@@ -93,7 +228,7 @@ function visualLength(s: string): number {
 /**
  * 第一步：在引号/括号保护下，按句子内部标点（，；：——……）切成天然子句区间
  */
-function splitByClausePunctuation(text: string): Array<{ start: number; end: number }> {
+function splitByClausePunctuation(text: string, maxVisualLen: number): Array<{ start: number; end: number }> {
   const raw: Array<{ start: number; end: number }> = [];
   let segStart = 0;
   let quoteDepth = 0;
@@ -191,7 +326,8 @@ function splitByClausePunctuation(text: string): Array<{ start: number; end: num
     mergedForward.push(cur);
   }
 
-  // 合并规则 3：相邻两段加起来非常短（<= 15 字）且不是转折开头，保持在一行里更流畅（避免碎成渣）
+  // 合并规则 3：相邻两段加起来非常短且不超当前密度上限、也不是转折开头，保持在一行里更流畅
+  const mergeLimit = Math.min(14.5, maxVisualLen - 2);
   const balanced: Array<{ start: number; end: number }> = [];
   for (const seg of mergedForward) {
     if (balanced.length === 0) {
@@ -209,7 +345,7 @@ function splitByClausePunctuation(text: string): Array<{ start: number; end: num
     if (
       !prevEndsHard &&
       !curStartsReset &&
-      (combinedLen <= 14.5 || (visualLength(curText) <= 4.2 && combinedLen <= 18.5))
+      (combinedLen <= mergeLimit || (visualLength(curText) <= 4.2 && combinedLen <= maxVisualLen))
     ) {
       prev.end = seg.end;
     } else {
@@ -221,8 +357,10 @@ function splitByClausePunctuation(text: string): Array<{ start: number; end: num
 }
 
 /**
- * 第二步：对于超过 18 字的无标点长子句，基于 Intl.Segmenter 分词边界 + 汉语语法气口词做平衡软断行
- * 绝不劈开任何词语，绝不把标点孤立到下一行
+ * 第二步（彻底防劈词版）：
+ * 仅对超过 maxVisualLen 的无标点长子句，经过「原子词块胶合」后，
+ * 严格只在**高置信度合法语法气口**处切分。
+ * 若整句中不存在明确语法气口，宁可完整保留，绝不从复合词/专名/成语中间硬砍！
  */
 function splitLongClauseBySyntax(
   fullText: string,
@@ -236,12 +374,11 @@ function splitLongClauseBySyntax(
     return [{ start, end, isSubSplit: false }];
   }
 
-  const words = segmentWords(clause);
+  const words = glueAtomicTokens(segmentWords(clause));
   if (words.length <= 2) {
     return [{ start, end, isSubSplit: false }];
   }
 
-  // 递归找最佳单切点（把超长子句切成最均衡、最合语法的两半）
   const idealMid = totalVLen / 2;
   let bestWordIdx = -1;
   let bestScore = -Infinity;
@@ -263,36 +400,35 @@ function splitLongClauseBySyntax(
     const rightVLen = totalVLen - leftVLen;
     const nextW = words[i + 1];
 
-    // 红线保护：绝不在括号内切；绝不在闭合标点前切；绝不切出 < 4.5 字的碎渣
-    if (parenDepth > 0) continue;
+    // 红线保护 1：绝不在括号、书名号或未闭合的短引号内切分
+    if (parenDepth > 0 || quoteDepth > 0) continue;
+    // 红线保护 2：绝不在闭合标点前切分
     if (CLOSING_PUNCT.test(nextW.text)) continue;
-    if (leftVLen < 4.5 || rightVLen < 4.5) continue;
+    // 红线保护 3：绝不切出 < 5 字的碎渣
+    if (leftVLen < 5 || rightVLen < 5) continue;
+    // 红线保护 4：绝不把“是/把/被/给/在/可以/但是”等引出词孤零零挂在行尾
+    if (PIVOT_BEFORE.has(w.text)) continue;
+    // 红线保护 5：绝不在“的/地/得/了/着/过”前面切分
+    if (PIVOT_AFTER.has(nextW.text)) continue;
 
-    // 基础均衡分：越接近中点越匀称
-    let score = 10 - Math.abs(leftVLen - idealMid) * 0.9;
-
-    // 语法气口加分：在谓语/介词/连词/情态词前断开最顺口
+    // 严格气口门禁：只允许在明确语法气口处切分（绝不盲目按中点劈名词/成语！）
+    let pivotBonus = 0;
     if (PIVOT_BEFORE.has(nextW.text)) {
-      score += 11;
-    } else if (PIVOT_AFTER.has(w.text)) {
-      // 在“的/了/着”后断开次优（如“可以换掉你一直穿着的 | 那些又紧又小的棉绒裙了”）
-      score += 6.5;
+      pivotBonus = 14;
     } else if (w.text === '、') {
-      score += 8;
+      pivotBonus = 11;
+    } else if (PIVOT_AFTER.has(w.text)) {
+      // “的/了/着/时/后/中”后断开：避免后面紧跟单个孤汉字（防止破坏“的+单字名”紧结构）
+      if (!SINGLE_CJK_RE.test(nextW.text)) {
+        pivotBonus = 9;
+      }
     }
 
-    // 韵律红线：绝不把“是/把/被/给/在/可以/但是”等引出词孤零零挂在行尾（如“那条棉缎布裙子是 | 给你……”）
-    if (PIVOT_BEFORE.has(w.text)) {
-      score -= 14;
-    }
+    if (pivotBonus === 0) continue;
 
-    // 避免紧贴“的”前断开（把修饰语和“的”拆散会别扭）
-    if (nextW.text === '的' || nextW.text === '地' || nextW.text === '得' || nextW.text === '了' || nextW.text === '着') {
-      score -= 12;
-    }
-
-    // 轻微偏好左右都落在黄金注视广度 [6, 17] 内
-    if (leftVLen >= 6 && leftVLen <= 17 && rightVLen >= 6 && rightVLen <= 17) {
+    // 均衡分 + 气口分
+    let score = pivotBonus + (10 - Math.abs(leftVLen - idealMid) * 0.85);
+    if (leftVLen >= 6 && leftVLen <= maxVisualLen && rightVLen >= 6 && rightVLen <= maxVisualLen) {
       score += 3;
     }
 
@@ -302,6 +438,7 @@ function splitLongClauseBySyntax(
     }
   }
 
+  // 没有合法语法气口 -> 宁可保持完整短语，绝不硬砍词语！
   if (bestWordIdx === -1) {
     return [{ start, end, isSubSplit: false }];
   }
@@ -316,51 +453,69 @@ function splitLongClauseBySyntax(
   return [...leftParts, ...rightParts];
 }
 
+const DENSITY_CAP: Record<CascadeDensity, number> = {
+  compact: 14,
+  balanced: 18,
+  relaxed: 24,
+};
+
 /**
- * 根据当前版心宽度、正文字号与是否开启阶梯缩进，动态计算每条意群行的安全最大字数，
- * 彻底杜绝大字号/窄行宽下浏览器强行二次折行产生 1~2 字孤尾。
+ * 根据当前版心宽度、正文字号、是否开启阶梯缩进以及用户松紧偏好，动态计算安全字数上限，
+ * 既贴合用户节奏，又杜绝大字号/窄行宽下浏览器强行二次折行。
  */
 export function computeSafeCascadeMaxChars(
   contentWidth: number,
   fontSize: number,
-  cascadeIndent: boolean
+  cascadeIndent: boolean,
+  density: CascadeDensity = 'balanced'
 ): number {
   const safeWidth = Math.max(360, contentWidth);
   const safeFont = Math.max(14, fontSize);
-  // 扣除 .wf-sentence 左右内边距 (14 + 34 = 48px) 与安全余量 (16px)
   const innerPx = safeWidth - 64;
-  // 阶梯缩进最高 2 级需预留 2.85em
   const indentPx = cascadeIndent ? safeFont * 2.85 : 0;
-  // 考虑 letter-spacing: 0.02em，每汉字约占 1.04em
   const fitChars = Math.floor((innerPx - indentPx) / (safeFont * 1.04));
-  // 封顶 18 字保持黄金单次注视广度，下限 10 字避免切太碎
-  return Math.max(10, Math.min(18, fitChars));
+  const userTarget = DENSITY_CAP[density] ?? 18;
+  return Math.max(10, Math.min(userTarget, fitChars));
 }
 
 /**
- * 方案 5 核心入口：意群呼吸断行（Semantic Breath Cascade）
+ * 意群呼吸断行引擎 v2（Semantic Breath Cascade）
  *
- * 将单个完整句子按人眼一次注视（约 8~18 字，自动适配字号与行宽）的自然语义节拍拆分为 1~N 个呼吸意群行，
- * 保留 100% 原文字符与精确偏移量，绝不劈词、绝不留孤立引号/句号。
+ * 将单个完整句子按人眼一次注视的自然语义节拍拆分为 1~N 个呼吸意群行：
+ * - 100% 保留原文字符与精确偏移量；
+ * - 原子词块胶合 + 严格语法气口门禁，彻底杜绝从人名/复合词/成语中间切断；
+ * - 支持「智能语法气口」与「纯净标点断行」双策略。
  */
-export function splitSentenceIntoBreathLines(rawText: string, maxVisualLen = 18): BreathLine[] {
+export function splitSentenceIntoBreathLines(
+  rawText: string,
+  maxVisualLenOrOpts: number | BreathCascadeOptions = 18
+): BreathLine[] {
   const text = stripInvisibleChars(rawText);
   if (!text) return [];
 
-  const clampedMax = Math.max(10, Math.min(20, maxVisualLen));
-  const shortSentenceLimit = Math.max(10, Math.min(16.5, clampedMax - 1.5));
+  const opts: BreathCascadeOptions =
+    typeof maxVisualLenOrOpts === 'number'
+      ? { maxVisualLen: maxVisualLenOrOpts, strategy: 'syntax' }
+      : maxVisualLenOrOpts;
+
+  const clampedMax = Math.max(10, Math.min(26, opts.maxVisualLen ?? 18));
+  const strategy: CascadeSplitStrategy = opts.strategy ?? 'syntax';
+  const shortSentenceLimit = Math.max(10, Math.min(18, clampedMax - 1.5));
 
   // 短句本身就是一次完美眼跳，整句呈现最干脆
   if (visualLength(text) <= shortSentenceLimit) {
     return [{ text, start: 0, end: text.length, level: 0 }];
   }
 
-  const clauses = splitByClausePunctuation(text);
+  const clauses = splitByClausePunctuation(text, clampedMax);
   const out: BreathLine[] = [];
 
   for (let cIdx = 0; cIdx < clauses.length; cIdx++) {
     const clause = clauses[cIdx];
-    const subParts = splitLongClauseBySyntax(text, clause.start, clause.end, clampedMax);
+    const subParts =
+      strategy === 'punctuation'
+        ? [{ start: clause.start, end: clause.end, isSubSplit: false }]
+        : splitLongClauseBySyntax(text, clause.start, clause.end, clampedMax);
 
     for (let sIdx = 0; sIdx < subParts.length; sIdx++) {
       const part = subParts[sIdx];
@@ -371,11 +526,9 @@ export function splitSentenceIntoBreathLines(rawText: string, maxVisualLen = 18)
       if (out.length === 0) {
         level = 0;
       } else if (sIdx > 0 || part.isSubSplit) {
-        // 同一长子句内部的语法展开，往里轻退半步（最多封顶 2 级）
         const prevLevel = out[out.length - 1].level;
         level = prevLevel === 0 ? 1 : 2;
       } else if (CLAUSE_RESET_RE.test(partText)) {
-        // 转折/因果/新主语分句，回落到 1 级保持视觉齐整
         level = 1;
       } else {
         level = 1;
