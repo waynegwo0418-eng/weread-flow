@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WeRead Flow（阅息）",
-  "version": "4.5.0",
+  "version": "4.4.1",
   "description": "微信读书网页版沉浸阅读助手：意群呼吸断行、无框宣纸书页、温润视线波纹与按需 AI 伴读点评本。",
   "permissions": [
     "storage",

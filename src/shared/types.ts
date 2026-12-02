@@ -53,8 +53,6 @@ export interface UserSettings {
   goldenAnchorScroll: boolean;
   /** 滚轮自动追焦：滑动滚轮/触控板时，滑过上 1/3 黄金线的句子自动点亮 */
   scrollAutoFocus: boolean;
-  /** 智能呼吸巡航基准语速（200 ~ 600 字/分，默认 360） */
-  cruiseWpm: number;
   fontSize: number; // 16 ~ 25
   sentenceGap: number; // 10 ~ 28
   contentWidth: number; // 560 ~ 720
@@ -78,7 +76,6 @@ export const DEFAULT_SETTINGS: UserSettings = {
   paperTexture: true,
   goldenAnchorScroll: true,
   scrollAutoFocus: true,
-  cruiseWpm: 360,
   fontSize: 19.5,
   sentenceGap: 18,
   contentWidth: 620,

@@ -470,28 +470,6 @@
   transition: opacity 0.24s ease, background-color 0.24s ease, border-color 0.24s ease;
 }
 
-/* 智能呼吸巡航：极细 1.5px 温润节奏细丝（无倒计时焦虑感，余光自然感知推进节拍） */
-@keyframes wfCruiseGrow {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
-}
-
-.wf-cruise-filament {
-  position: absolute;
-  left: 14px;
-  right: 34px;
-  bottom: 1px;
-  height: 1.5px;
-  border-radius: 999px;
-  background: var(--wf-cruise-bar, var(--wf-accent));
-  opacity: 0.42;
-  transform-origin: left center;
-  animation-name: wfCruiseGrow;
-  animation-timing-function: linear;
-  animation-fill-mode: forwards;
-  pointer-events: none;
-}
-
 /* 编辑级重排：独立对话轻呼吸微标（与左边界齐整） */
 .wf-dialogue-unit {
   border-left-color: rgba(138, 120, 96, 0.22);

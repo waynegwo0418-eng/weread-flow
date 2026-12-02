@@ -616,24 +616,6 @@ export function SettingsDrawer({
 
               <div class="wf-slider-row">
                 <div class="wf-slider-head">
-                  <span>智能呼吸巡航语速（按 P 启停，[ / ] 调速）</span>
-                  <span>{settings.cruiseWpm} 字/分</span>
-                </div>
-                <input
-                  type="range"
-                  min="200"
-                  max="600"
-                  step="20"
-                  value={settings.cruiseWpm}
-                  onInput={(e) => patch({ cruiseWpm: Number((e.target as HTMLInputElement).value) })}
-                />
-                <div class="wf-option-desc">
-                  按句长、文言史料密度、换段与书边眉批自动调节停留秒数；手动滑滚轮或切后台会自动礼让暂停
-                </div>
-              </div>
-
-              <div class="wf-slider-row">
-                <div class="wf-slider-head">
                   <span>静态分页每页微段数</span>
                   <span>{settings.pagedSize} 段 / 页</span>
                 </div>

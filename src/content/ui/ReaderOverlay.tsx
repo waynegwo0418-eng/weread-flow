@@ -34,8 +34,6 @@ import {
   IconBookList,
   IconClose,
   IconNote,
-  IconPause,
-  IconPlay,
   IconRefresh,
   IconSliders,
   IconSparkle,
@@ -46,7 +44,6 @@ import {
 } from './Icons';
 import { NotesDrawer } from './NotesDrawer';
 import {
-  computeCruiseDurationMs,
   computeGoldenBandScrollDelta,
   findSentenceAtGoldenLine,
   getWarmRippleOpacity,
@@ -131,7 +128,6 @@ export function ReaderOverlay({
     Record<number, { loading?: boolean; text?: string }>
   >({});
   const [speaking, setSpeaking] = useState(false);
-  const [cruising, setCruising] = useState(false);
   const [importedFonts, setImportedFonts] = useState<ImportedFontRecord[]>([]);
   const [selectionMenu, setSelectionMenu] = useState<SelectionPopoverState | null>(null);
   const [thoughtDraft, setThoughtDraft] = useState<{ abstractText: string; content: string } | null>(null);
@@ -286,7 +282,6 @@ export function ReaderOverlay({
     prevChapterKeyRef.current = chapter.chapterKey;
 
     stopSpeech();
-    setCruising(false);
     setCompanionData(null);
     setCompanionError(null);
     setCompanionLoading(false);
@@ -641,96 +636,6 @@ export function ReaderOverlay({
     }
   };
 
-  const activeCruiseMs = useMemo(() => {
-    if (!cruising || totalCount === 0) return undefined;
-    const cur = sentences[activeIdx];
-    if (!cur) return undefined;
-    const next = sentences[activeIdx + 1];
-    return computeCruiseDurationMs({
-      text: cur.text,
-      type: cur.type,
-      cruiseWpm: settings.cruiseWpm,
-      isDialogue: cur.isDialogue,
-      hasMarginNote: Boolean(settings.companion.showMarginNotes && cur.marginNote),
-      nextIsNewParagraph: Boolean(next?.isNewParagraph),
-    });
-  }, [
-    cruising,
-    activeIdx,
-    sentences,
-    totalCount,
-    settings.cruiseWpm,
-    settings.companion.showMarginNotes,
-  ]);
-
-  // 智能呼吸巡航慢读主循环：动态停留 + 黄金视线托举 + 切后台/弹窗/划词自动礼让暂停
-  useEffect(() => {
-    if (!cruising) return;
-    if (drawerOpen || catalogOpen || notesOpen || selectionMenu || thoughtDraft) {
-      setCruising(false);
-      return;
-    }
-    if (totalCount === 0 || !activeCruiseMs) return;
-
-    const timer = window.setTimeout(() => {
-      if (activeIdx < totalCount - 1) {
-        const next = activeIdx + 1;
-        setActiveIdx(next);
-        setPageIdx(Math.floor(next / settings.pagedSize));
-        if (settings.readingMode === 'spotlight' || settings.readingMode === 'free') {
-          keepActiveInGoldenBand(next);
-        }
-      } else {
-        setCruising(false);
-        showExplainToast('本章巡航已到末尾，按 → 可进入下一章');
-      }
-    }, activeCruiseMs);
-
-    return () => window.clearTimeout(timer);
-  }, [
-    cruising,
-    activeIdx,
-    activeCruiseMs,
-    totalCount,
-    settings.pagedSize,
-    settings.readingMode,
-    drawerOpen,
-    catalogOpen,
-    notesOpen,
-    selectionMenu,
-    thoughtDraft,
-  ]);
-
-  // 切换到其他标签页或软件时自动暂停巡航，防止离开时文字自己跑完
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.hidden) setCruising(false);
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, []);
-
-  const toggleCruise = () => {
-    if (totalCount === 0) return;
-    setCruising((prev) => {
-      const next = !prev;
-      if (next) {
-        stopSpeech();
-        if (settings.zenMode) {
-          setZenPeekTop(false);
-          setZenPeekBottom(false);
-        }
-        showExplainToast(
-          `已开启「智能呼吸巡航」（${settings.cruiseWpm} 字/分）：按 [ / ] 随时调速，动滚轮或按 P 暂停`,
-          3200
-        );
-      } else {
-        showExplainToast('已暂停智能呼吸巡航（按 P 可继续）', 1800);
-      }
-      return next;
-    });
-  };
-
   const stopSpeech = () => {
     speakingRef.current = false;
     setSpeaking(false);
@@ -749,7 +654,6 @@ export function ReaderOverlay({
       return;
     }
 
-    setCruising(false);
     speakingRef.current = true;
     setSpeaking(true);
     showExplainToast('已开启「舒缓语音伴读」：边听边看，焦点自动跟随当前微段推进');
@@ -887,26 +791,6 @@ export function ReaderOverlay({
           nextZen
             ? '已进入无框纯净阅读 · 鼠标移近顶/底边唤出工具栏 · 再按 F 恢复'
             : '已恢复常驻工具栏（随时按 F 一键隐身）'
-        );
-        return;
-      }
-
-      // 智能呼吸巡航慢读：P 启停，[ 减慢 / ] 加快
-      if ((e.key === 'p' || e.key === 'P') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        e.stopPropagation();
-        toggleCruise();
-        return;
-      }
-
-      if ((e.key === '[' || e.key === ']') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        e.stopPropagation();
-        const delta = e.key === ']' ? 40 : -40;
-        const nextWpm = Math.max(200, Math.min(600, settings.cruiseWpm + delta));
-        applySettings(
-          { ...settings, cruiseWpm: nextWpm },
-          `智能呼吸巡航语速已调至 ${nextWpm} 字/分${e.key === ']' ? '（稍快）' : '（稍慢）'}`
         );
         return;
       }
@@ -1116,7 +1000,6 @@ export function ReaderOverlay({
         ['--wf-popular-line' as string]: theme.popularUnderline,
         ['--wf-paper-grain' as string]: paperGrainOpacity,
         ['--wf-vignette-edge' as string]: vignetteEdge,
-        ['--wf-cruise-bar' as string]: theme.spotlightBar,
       }}
     >
       {/* 极细 2px 去焦虑顶线 */}
@@ -1430,12 +1313,6 @@ export function ReaderOverlay({
         class="wf-scroll-area"
         ref={scrollRef}
         onMouseUp={handleContentMouseUp}
-        onWheel={() => {
-          if (cruising) {
-            setCruising(false);
-            showExplainToast('已检测手动滚动，自动暂停巡航（按 P 继续）', 2000);
-          }
-        }}
         onScroll={() => {
           if (selectionMenu) setSelectionMenu(null);
 
@@ -1562,14 +1439,6 @@ export function ReaderOverlay({
                       <span>{cur.marginNote.note}</span>
                     </aside>
                   )}
-                  {cruising && activeCruiseMs && (
-                    <span
-                      key={`trio-cf-${cur.id}-${activeCruiseMs}`}
-                      class="wf-cruise-filament"
-                      style={{ animationDuration: `${activeCruiseMs}ms` }}
-                      aria-hidden="true"
-                    />
-                  )}
                 </div>
 
                 <div
@@ -1667,7 +1536,6 @@ export function ReaderOverlay({
                         cascadeIndent={settings.cascadeIndent}
                         isFirstInPage={localIdx === 0}
                         sentenceGap={settings.sentenceGap}
-                        cruiseDurationMs={globalIdx === activeIdx ? activeCruiseMs : undefined}
                         enableOnDemandExplain={settings.companion.enableOnDemandExplain}
                         inlineExplanation={inlineExplains[globalIdx]}
                         onSelect={handleSelectSentence}
@@ -1757,7 +1625,6 @@ export function ReaderOverlay({
                     cascadeIndent={settings.cascadeIndent}
                     isFirstInPage={idx === 0}
                     sentenceGap={settings.sentenceGap}
-                    cruiseDurationMs={idx === activeIdx ? activeCruiseMs : undefined}
                     enableOnDemandExplain={settings.companion.enableOnDemandExplain}
                     inlineExplanation={inlineExplains[idx]}
                     onSelect={handleSelectSentence}
@@ -1910,20 +1777,6 @@ export function ReaderOverlay({
         )}
 
         <span class="wf-divider-v" />
-
-        <button
-          class="wf-btn"
-          style={{
-            color: cruising ? theme.accent : theme.text,
-            backgroundColor: cruising ? theme.activeBg : 'transparent',
-            fontWeight: cruising ? 600 : 500,
-          }}
-          title="智能呼吸巡航慢读（快捷键 P，[ / ] 调速）：按句长与文言/眉批密度自动推进"
-          onClick={toggleCruise}
-        >
-          {cruising ? <IconPause size={12} /> : <IconPlay size={12} />}
-          <span>{cruising ? '暂停巡航' : '巡航'}</span>
-        </button>
 
         <button
           class="wf-btn"

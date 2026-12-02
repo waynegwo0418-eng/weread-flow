@@ -23,7 +23,6 @@ interface SentenceBlockProps {
   cascadeIndent?: boolean;
   isFirstInPage?: boolean;
   sentenceGap: number;
-  cruiseDurationMs?: number;
   enableOnDemandExplain: boolean;
   inlineExplanation?: { loading?: boolean; text?: string };
   onSelect: (index: number) => void;
@@ -250,7 +249,6 @@ function SentenceBlockInner({
   cascadeIndent = true,
   isFirstInPage = false,
   sentenceGap,
-  cruiseDurationMs,
   enableOnDemandExplain,
   inlineExplanation,
   onSelect,
@@ -383,15 +381,6 @@ function SentenceBlockInner({
           <span class="wf-margin-tag">{sentence.marginNote.tag}</span>
           <span>{sentence.marginNote.note}</span>
         </aside>
-      )}
-
-      {isActive && cruiseDurationMs && cruiseDurationMs > 0 && (
-        <span
-          key={`cf-${sentence.id}-${cruiseDurationMs}`}
-          class="wf-cruise-filament"
-          style={{ animationDuration: `${cruiseDurationMs}ms` }}
-          aria-hidden="true"
-        />
       )}
 
       {inlineExplanation && (

@@ -189,20 +189,3 @@ export function IconZenExit({ size }: IconProps) {
     </svg>
   );
 }
-
-export function IconPlay({ size }: IconProps) {
-  return (
-    <svg {...base(size)}>
-      <polygon points="7 5 19 12 7 19 7 5" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-export function IconPause({ size }: IconProps) {
-  return (
-    <svg {...base(size)}>
-      <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none" />
-      <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}

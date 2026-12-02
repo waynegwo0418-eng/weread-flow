@@ -100,7 +100,7 @@ function PopupApp() {
             color: '#1C4B61',
           }}
         >
-          v4.5
+          v4.4
         </span>
       </div>
 
@@ -199,9 +199,9 @@ function PopupApp() {
           lineHeight: 1.75,
         }}
       >
-        <div><strong>Alt + R</strong>：开关重排 · <strong>F</strong>：无框纯净 · <strong>P</strong>：呼吸巡航</div>
-        <div><strong>滚轮 / 空格 / ↑↓</strong>：追焦推进 · <strong>[ / ]</strong>：巡航调速</div>
-        <div><strong>← / →</strong>：翻页或切章 · <strong>Esc</strong>：回原版</div>
+        <div><strong>Alt + R</strong>：开关重排 · <strong>F</strong>：无框纯净阅读 · <strong>Esc</strong>：回原版</div>
+        <div><strong>滚轮 / 空格 / ↑↓</strong>：黄金视线自动追焦 · <strong>划词</strong>：划线 / 想法</div>
+        <div><strong>← / →</strong>：静态翻页或切换章节</div>
       </div>
 
       {notice && <div style={{ fontSize: '11px', color: '#A33C29' }}>{notice}</div>}
