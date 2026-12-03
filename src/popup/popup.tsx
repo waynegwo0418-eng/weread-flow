@@ -199,9 +199,9 @@ function PopupApp() {
           lineHeight: 1.75,
         }}
       >
-        <div><strong>Alt + R</strong>：开关阅息 · <strong>F</strong>：真全屏 · <strong>P</strong>：卷帘自动阅读</div>
-        <div><strong>S / 双击</strong>：圈点金句 · <strong>[ / ]</strong>：卷帘调速 · <strong>滚轮</strong>：追焦</div>
-        <div><strong>← / →</strong>：翻页或切章 · <strong>Esc</strong>：退出卷帘 / 全屏 / 原版</div>
+        <div><strong>Alt + R</strong>：开关阅息 · <strong>F</strong>：真全屏 · <strong>P</strong>：自动阅读（漂流 / 卷帘）</div>
+        <div><strong>S / 双击</strong>：圈点金句 · <strong>[ / ]</strong>：自动调速 · <strong>滚轮</strong>：追焦</div>
+        <div><strong>← / → / J / K</strong>：翻页或切章 · <strong>Esc</strong>：退出漂流 / 卷帘 / 全屏</div>
       </div>
 
       {notice ? <div key="popup-notice" style={{ fontSize: '11px', color: '#A33C29' }}>{notice}</div> : null}

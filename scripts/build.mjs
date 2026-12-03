@@ -116,6 +116,20 @@ async function main() {
   fs.copyFileSync(path.join(root, 'public', 'manifest.json'), path.join(distDir, 'manifest.json'));
   fs.copyFileSync(path.join(root, 'public', 'popup.html'), path.join(distDir, 'popup.html'));
 
+  // 2.5 复制本地私有真纸纹瓦片（public/papers/ 已加入 .gitignore，不上传 GitHub；缺失时静默跳过）
+  const localPaperFiles = {};
+  const papersSrcDir = path.join(root, 'public', 'papers');
+  if (fs.existsSync(papersSrcDir)) {
+    const papersDistDir = path.join(distDir, 'papers');
+    ensureDir(papersDistDir);
+    for (const fileName of fs.readdirSync(papersSrcDir)) {
+      if (!/\.(jpg|jpeg|png|webp)$/i.test(fileName)) continue;
+      const id = fileName.replace(/\.(jpg|jpeg|png|webp)$/i, '');
+      fs.copyFileSync(path.join(papersSrcDir, fileName), path.join(papersDistDir, fileName));
+      localPaperFiles[id] = `papers/${fileName}`;
+    }
+  }
+
   const common = {
     bundle: true,
     target: 'chrome116',
@@ -124,6 +138,9 @@ async function main() {
     jsx: 'automatic',
     jsxImportSource: 'preact',
     loader: { '.css': 'text' },
+    define: {
+      __LOCAL_PAPER_FILES__: JSON.stringify(localPaperFiles),
+    },
   };
 
   // 3. 构建 4 个独立无依赖入口

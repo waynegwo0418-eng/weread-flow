@@ -737,43 +737,138 @@ export class WeReadAdapter {
   }
 
   /**
-   * 在浮层中直接跳转微信读书目录章节
+   * 在浮层中直接跳转微信读书目录章节（三级稳健管线：Vue 实例直调 -> 精准展开原生目录+虚拟列表寻章+完整事件链）
    */
   public jumpToChapter(item: ChapterCatalogItem): { ok: boolean; hint: string } {
     const beforeKey = this.extractCurrentChapter().chapterKey;
     const beforeTitle = this.getChapterTitle();
     this.cancelHydration();
     this.awaitingChapterNav = true;
-    // 1. 尝试直接点原版目录里对应的顶层章节条目（若目录未展开，先触发目录按钮）
-    const clickMatchingDomItem = (): boolean => {
+
+    void this.performRobustChapterJump(item, beforeKey, beforeTitle);
+    return { ok: true, hint: `正在跳转：${item.title}` };
+  }
+
+  private findNativeCatalogToggleButton(): HTMLElement | null {
+    const isExternal = (el: Element) => el.closest('#weread-flow-shadow-host') === null;
+    const strictSelectors = [
+      'button.readerControls_item.catalog',
+      '.readerControls_item.catalog',
+      'button[title="目录"]',
+      'button[aria-label="目录"]',
+      '.readerControls button[title*="目录"]',
+      '.readerControls [class*="catalog"]',
+    ];
+    for (const sel of strictSelectors) {
+      const nodes = Array.from(document.querySelectorAll<HTMLElement>(sel)).filter(isExternal);
+      const hit = nodes.find((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  private isNativeCatalogPanelOpen(): boolean {
+    const panel = document.querySelector<HTMLElement>('.readerCatalog');
+    if (!panel || panel.closest('#weread-flow-shadow-host')) return false;
+    const style = window.getComputedStyle(panel);
+    const rect = panel.getBoundingClientRect();
+    return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 40 && rect.height > 40;
+  }
+
+  private closeNativeCatalogIfOpen() {
+    if (!this.isNativeCatalogPanelOpen()) return;
+    const mask = document.querySelector<HTMLElement>(
+      '.readerCatalog_mask, .wr_mask, .readerControls_mask'
+    );
+    if (mask && !mask.closest('#weread-flow-shadow-host')) {
+      mask.click();
+      return;
+    }
+    const btn = this.findNativeCatalogToggleButton();
+    if (btn) btn.click();
+  }
+
+  private async performRobustChapterJump(
+    item: ChapterCatalogItem,
+    beforeKey: string,
+    beforeTitle: string
+  ): Promise<void> {
+    const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
+
+    const tryClickMatch = async (): Promise<boolean> => {
       const match = findMatchingCatalogDomItem(document, item);
-      if (match) {
-        const clickable =
-          match.querySelector<HTMLElement>('.readerCatalog_list_item_inner, a, button') || match;
-        clickable.click();
-        this.scheduleChapterChangePolls(beforeKey, beforeTitle, 'next', false);
-        return true;
+      if (!match) return false;
+      const inner =
+        match.querySelector<HTMLElement>(
+          '.readerCatalog_list_item_inner, .readerCatalog_list_item_link, a, button'
+        ) || match;
+      this.dispatchWeReadClick(inner);
+      if (inner !== match) {
+        await sleep(60);
+        if (this.getChapterTitle() === beforeTitle) {
+          this.dispatchWeReadClick(match);
+        }
       }
-      return false;
+      this.scheduleChapterChangePolls(beforeKey, beforeTitle, 'next', false);
+      window.setTimeout(() => this.closeNativeCatalogIfOpen(), 240);
+      return true;
     };
 
-    if (clickMatchingDomItem()) {
-      return { ok: true, hint: `正在跳转：${item.title}` };
+    // 第 1 级：通过 MAIN world 尝试直接调用微信读书 Vue 切章方法（最快且无需展开原版目录）
+    try {
+      const rpc = await this.callMainRpc('JUMP_CHAPTER', {
+        chapterUid: item.chapterUid,
+        chapterIdx: item.chapterIdx,
+        title: item.title,
+      });
+      if (rpc.ok) {
+        this.scheduleChapterChangePolls(beforeKey, beforeTitle, 'next', false);
+        await sleep(320);
+        if (this.getChapterTitle() !== beforeTitle) {
+          return;
+        }
+      }
+    } catch {
+      // fall through to Tier 2 DOM click
     }
 
-    // 触发原版目录按钮展开 DOM，延迟点击后再自动关掉目录
-    const catalogBtn = document.querySelector<HTMLElement>(
-      '.readerControls_item.catalog, button[title*="目录"], [class*="catalog"]'
+    // 第 2 级：确保原版目录面板处于真实展开态（避免对 display:none 隐藏节点点击被框架吞掉）
+    const wasOpen = this.isNativeCatalogPanelOpen();
+    if (!wasOpen) {
+      const catalogBtn = this.findNativeCatalogToggleButton();
+      if (catalogBtn) {
+        this.dispatchWeReadClick(catalogBtn);
+      }
+    }
+
+    // 轮询等待目录面板渲染出条目（最多 700ms）
+    for (let i = 0; i < 10; i++) {
+      await sleep(70);
+      if (await tryClickMatch()) return;
+    }
+
+    // 第 3 级：针对上百章虚拟滚动长目录，自动滚动原生目录容器寻找到目标章再点击
+    const listContainer = document.querySelector<HTMLElement>(
+      '.readerCatalog_list, .readerCatalog [class*="list"], .readerCatalog'
     );
-    if (catalogBtn) {
-      catalogBtn.click();
-      window.setTimeout(() => {
-        clickMatchingDomItem();
-      }, 280);
-      return { ok: true, hint: `正在切换至：${item.title}` };
+    if (listContainer && !listContainer.closest('#weread-flow-shadow-host')) {
+      const maxScroll = Math.max(0, listContainer.scrollHeight - listContainer.clientHeight);
+      if (maxScroll > 60) {
+        const step = Math.max(240, Math.round(listContainer.clientHeight * 0.8));
+        for (let y = 0; y <= maxScroll + step; y += step) {
+          listContainer.scrollTop = Math.min(y, maxScroll);
+          await sleep(55);
+          if (await tryClickMatch()) return;
+          if (y >= maxScroll) break;
+        }
+      }
     }
 
-    return { ok: false, hint: '未检测到原版目录按钮，请返回原版手动切章' };
+    this.closeNativeCatalogIfOpen();
+    this.awaitingChapterNav = false;
   }
 
   private navPollTimers: number[] = [];

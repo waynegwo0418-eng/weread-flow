@@ -22,11 +22,14 @@ import { resolveFontFamily } from '../src/content/ui/font-manager';
 import {
   buildOpticalVeilStyle,
   buildSmartPages,
+  clampAutoReadSpeed,
   computeBlindPageDurationMs,
+  computeDriftPxPerSec,
   computeGoldenBandScrollDelta,
   findPageForSentence,
   findSentenceAtGoldenLine,
   getWarmRippleOpacity,
+  stepAutoReadSpeed,
 } from '../src/content/ui/reading-focus';
 import { THEME_ORDER, THEMES } from '../src/shared/themes';
 import type { CanvasGlyphRecord } from '../src/shared/types';
@@ -390,9 +393,40 @@ describe('v4.2 温润视线波纹与黄金上 1/3 视线托举 (#9)', () => {
       ],
       560
     );
-    expect(shortPageMs).toBeGreaterThanOrEqual(5500);
+    expect(shortPageMs).toBeGreaterThanOrEqual(2600);
     expect(densePageMs).toBeGreaterThan(shortPageMs * 2);
     expect(fasterMs).toBeLessThan(densePageMs);
+
+    // 180 ~ 1000 字/分调速范围、自适应步进与聚光灯丝滑微漂流速率校验
+    expect(clampAutoReadSpeed(90)).toBe(180);
+    expect(clampAutoReadSpeed(1500)).toBe(1000);
+    expect(stepAutoReadSpeed(240, 1)).toBe(260);
+    expect(stepAutoReadSpeed(400, 1)).toBe(440);
+    expect(stepAutoReadSpeed(700, 1)).toBe(760);
+
+    const driftSlow = computeDriftPxPerSec({
+      speedCharsPerMin: 200,
+      fontSize: 19.5,
+      lineHeight: 1.84,
+      contentWidth: 620,
+      reflowMode: 'editorial',
+    });
+    const driftFast = computeDriftPxPerSec({
+      speedCharsPerMin: 960,
+      fontSize: 19.5,
+      lineHeight: 1.84,
+      contentWidth: 620,
+      reflowMode: 'editorial',
+    });
+    const driftCascade = computeDriftPxPerSec({
+      speedCharsPerMin: 360,
+      fontSize: 19.5,
+      lineHeight: 1.84,
+      contentWidth: 620,
+      reflowMode: 'cascade',
+    });
+    expect(driftFast).toBeGreaterThan(driftSlow * 3);
+    expect(driftCascade).toBeGreaterThan(driftSlow);
   });
 
   it('v5.0.1 目录 DOM 嵌套父子去重与多级缩进解析（根治 5 倍重复目录）', () => {

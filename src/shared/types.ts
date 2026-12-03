@@ -64,10 +64,14 @@ export interface UserSettings {
   /** 意群每行节奏松紧：紧凑(~14字) | 适中(~18字) | 舒展(~24字) */
   cascadeDensity: CascadeDensity;
   theme: ThemeId;
+  /** 本地精选真纸纹 ID（空字符串表示使用 6 套内置主题纸色） */
+  localPaperId: string;
   /** 是否启用本地上传的自定义纸纹背景图 */
   customBgEnabled: boolean;
-  /** 卷帘刷新自动阅读速度（基准字/分，180 ~ 680，按每页真实字数自适应） */
+  /** 自动阅读基准速度（180 ~ 1000 字/分，卷帘静止与聚光灯微漂流共用） */
   rollingBlindSpeed: number;
+  /** 聚光灯微漂流滚至章尾时自动翻入下一章 */
+  autoScrollNextChapter: boolean;
   splitOnSemicolon: boolean;
   hoverSoftFocusInPaged: boolean;
   showUserBookmarks: boolean;
@@ -86,7 +90,8 @@ export interface UserSettings {
   /** 滚轮自动追焦：滑动滚轮/触控板时，滑过上 1/3 黄金线的句子自动点亮 */
   scrollAutoFocus: boolean;
   fontSize: number; // 16 ~ 25
-  sentenceGap: number; // 10 ~ 28
+  lineHeight: number; // 1.55 ~ 2.15
+  sentenceGap: number; // 2 ~ 24
   contentWidth: number; // 560 ~ 720
   pagedSize: number; // 静态分页每页微段数 4 ~ 10
   fonts: FontSettings;
@@ -101,8 +106,10 @@ export const DEFAULT_SETTINGS: UserSettings = {
   cascadeStrategy: 'syntax',
   cascadeDensity: 'balanced',
   theme: 'ivory',
+  localPaperId: '',
   customBgEnabled: false,
   rollingBlindSpeed: 340,
+  autoScrollNextChapter: true,
   splitOnSemicolon: false,
   hoverSoftFocusInPaged: true,
   showUserBookmarks: true,
@@ -119,7 +126,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   goldenAnchorScroll: true,
   scrollAutoFocus: true,
   fontSize: 19.5,
-  sentenceGap: 18,
+  lineHeight: 1.84,
+  sentenceGap: 10,
   contentWidth: 620,
   pagedSize: 6,
   fonts: {
@@ -147,21 +155,24 @@ export const PRESET_CONFIGS: Record<PresetId, Partial<UserSettings>> = {
     reflowMode: 'cascade',
     theme: 'ivory',
     fontSize: 19.5,
-    sentenceGap: 18,
+    lineHeight: 1.84,
+    sentenceGap: 10,
   },
   deep: {
     readingMode: 'paged',
     reflowMode: 'cascade',
     theme: 'snow',
     fontSize: 19,
-    sentenceGap: 18,
+    lineHeight: 1.84,
+    sentenceGap: 10,
   },
   night: {
     readingMode: 'trio',
     reflowMode: 'cascade',
     theme: 'ink',
     fontSize: 20,
-    sentenceGap: 20,
+    lineHeight: 1.88,
+    sentenceGap: 12,
   },
 };
 

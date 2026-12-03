@@ -131,5 +131,12 @@ export function findMatchingCatalogDomItem(
     return byIdx;
   }
 
-  return nodes.find((el) => extractCatalogItemTitle(el) === targetTitle) || null;
+  return (
+    nodes.find((el) => extractCatalogItemTitle(el) === targetTitle) ||
+    nodes.find((el) => {
+      const t = extractCatalogItemTitle(el);
+      return t.length >= 2 && (t.includes(targetTitle) || targetTitle.includes(t));
+    }) ||
+    null
+  );
 }

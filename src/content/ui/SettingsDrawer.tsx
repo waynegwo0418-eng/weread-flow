@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { THEME_ORDER, THEMES, type ThemePalette } from '../../shared/themes';
+import { getAvailableLocalPapers, THEME_ORDER, THEMES, type ThemePalette } from '../../shared/themes';
 import type {
   BookGenre,
   CascadeDensity,
@@ -125,6 +125,7 @@ export function SettingsDrawer({
   const [testing, setTesting] = useState(false);
   const [bgMsg, setBgMsg] = useState('');
   const bgFileRef = useRef<HTMLInputElement>(null);
+  const availableLocalPapers = getAvailableLocalPapers();
 
   useEffect(() => {
     if (open) setTab(initialTab);
@@ -177,7 +178,7 @@ export function SettingsDrawer({
     try {
       const rec = await saveCustomBackgroundFile(file);
       onCustomBgChange(rec);
-      patch({ customBgEnabled: true }, `已启用你的自定义纸纹背景「${rec.name}」`);
+      patch({ customBgEnabled: true, localPaperId: '' }, `已启用你的自定义纸纹背景「${rec.name}」`);
       setBgMsg(`已应用：${rec.name}`);
     } catch (err) {
       setBgMsg(err instanceof Error ? err.message : String(err));
@@ -410,20 +411,21 @@ export function SettingsDrawer({
               <div class="wf-grid-3">
                 {THEME_ORDER.map((tid) => {
                   const t = THEMES[tid];
-                  const active = settings.theme === tid && !settings.customBgEnabled;
+                  const active = settings.theme === tid && !settings.customBgEnabled && !settings.localPaperId;
                   return (
                     <button
                       key={tid}
+                      type="button"
                       class="wf-mode-card"
                       style={{
                         ...activeCardStyle(active),
                         alignItems: 'center',
                         textAlign: 'center',
-                        padding: '9px 6px',
+                        padding: '8px 6px',
                       }}
                       onClick={() =>
                         patch(
-                          { theme: tid, customBgEnabled: false },
+                          { theme: tid, localPaperId: '', customBgEnabled: false },
                           `已切至「${t.name}」：${t.desc}`
                         )
                       }
@@ -444,6 +446,58 @@ export function SettingsDrawer({
                 })}
               </div>
               <div class="wf-option-desc">{THEMES[settings.theme].desc}</div>
+
+              {availableLocalPapers.length > 0 ? (
+                <>
+                  <div style={{ marginTop: '4px', fontSize: '12px', fontWeight: 600 }}>
+                    精选实拍无缝真纸纹（也可在顶栏一键切换）
+                  </div>
+                  <div class="wf-grid-3">
+                    {availableLocalPapers.map((paper) => {
+                      const active = !settings.customBgEnabled && settings.localPaperId === paper.id;
+                      return (
+                        <button
+                          key={paper.id}
+                          type="button"
+                          class="wf-mode-card"
+                          style={{
+                            ...activeCardStyle(active),
+                            alignItems: 'center',
+                            textAlign: 'center',
+                            padding: '8px 6px',
+                          }}
+                          onClick={() =>
+                            patch(
+                              {
+                                theme: paper.baseTheme,
+                                localPaperId: paper.id,
+                                customBgEnabled: false,
+                              },
+                              `已切至真纸「${paper.name}」：${paper.desc}`
+                            )
+                          }
+                        >
+                          <span
+                            style={{
+                              width: '28px',
+                              height: '20px',
+                              borderRadius: '5px',
+                              backgroundColor: paper.swatchBg,
+                              backgroundImage: `url("${paper.url}")`,
+                              backgroundSize: '42px 42px',
+                              border: `1px solid ${paper.swatchBorder}`,
+                              marginBottom: '4px',
+                            }}
+                          />
+                          <span style={{ fontWeight: active ? 600 : 500, fontSize: '12px' }}>
+                            {paper.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : null}
 
               {/* 自定义上传纸纹背景图 */}
               <div style={{ display: 'flex', gap: '7px', marginTop: '2px' }}>
@@ -876,13 +930,28 @@ export function SettingsDrawer({
 
               <div class="wf-slider-row">
                 <div class="wf-slider-head">
+                  <span>行高</span>
+                  <span>{(settings.lineHeight || 1.84).toFixed(2)}</span>
+                </div>
+                <input
+                  type="range"
+                  min="1.55"
+                  max="2.15"
+                  step="0.05"
+                  value={settings.lineHeight || 1.84}
+                  onInput={(e) => patch({ lineHeight: Number((e.target as HTMLInputElement).value) })}
+                />
+              </div>
+
+              <div class="wf-slider-row">
+                <div class="wf-slider-head">
                   <span>段间呼吸留白</span>
                   <span>{settings.sentenceGap}px</span>
                 </div>
                 <input
                   type="range"
-                  min="10"
-                  max="28"
+                  min="2"
+                  max="24"
                   value={settings.sentenceGap}
                   onInput={(e) => patch({ sentenceGap: Number((e.target as HTMLInputElement).value) })}
                 />
@@ -905,23 +974,78 @@ export function SettingsDrawer({
 
               <div class="wf-slider-row">
                 <div class="wf-slider-head">
-                  <span>卷帘静止自动阅读语速（按 P 启停，[ / ] 调速）</span>
+                  <span>自动阅读语速（聚光灯微漂流 / 卷帘共用，按 P 启停，[ / ] 调速）</span>
                   <span>{settings.rollingBlindSpeed} 字/分</span>
                 </div>
                 <input
                   type="range"
                   min="180"
-                  max="680"
+                  max="1000"
                   step="20"
                   value={settings.rollingBlindSpeed}
                   onInput={(e) =>
                     patch({ rollingBlindSpeed: Number((e.target as HTMLInputElement).value) })
                   }
                 />
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginTop: '4px' }}>
+                  {(
+                    [
+                      { label: '细品 220', spd: 220 },
+                      { label: '舒适 360', spd: 360 },
+                      { label: '畅读 620', spd: 620 },
+                      { label: '疾读 920', spd: 920 },
+                    ]
+                  ).map((preset) => {
+                    const active = Math.abs(settings.rollingBlindSpeed - preset.spd) <= 20;
+                    return (
+                      <button
+                        key={preset.spd}
+                        type="button"
+                        class="wf-btn"
+                        style={{
+                          ...activeCardStyle(active),
+                          padding: '4px 4px',
+                          fontSize: '11px',
+                          justifyContent: 'center',
+                          color: active ? theme.accent : theme.text,
+                          fontWeight: active ? 600 : 500,
+                        }}
+                        onClick={() =>
+                          patch(
+                            { rollingBlindSpeed: preset.spd },
+                            `自动阅读语速已切换至「${preset.label} 字/分」`
+                          )
+                        }
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
                 <div class="wf-option-desc">
-                  静读天下式卷帘刷新：页面文字绝对静止，柔和光线自顶向下滑过并无声刷新下一页，按每页实际字数自适应时长
+                  聚光灯/自由模式下按 P 为 60fps 丝滑微漂流并自动点亮黄金句；静态分页模式下按 P 为卷帘静止刷新
                 </div>
               </div>
+
+              <label class="wf-toggle-row">
+                <div>
+                  <div style={{ fontWeight: 600 }}>聚光灯漂流至章尾自动翻下一章</div>
+                  <div class="wf-option-desc">关闭后会在本章末尾自动暂停，等你手动翻章</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.autoScrollNextChapter ?? true}
+                  onChange={(e) => {
+                    const checked = (e.target as HTMLInputElement).checked;
+                    patch(
+                      { autoScrollNextChapter: checked },
+                      checked
+                        ? '已开启「漂流至章尾自动翻下一章」：顺畅连读不中断'
+                        : '已关闭自动翻下一章，漂流至章尾时自动暂停'
+                    );
+                  }}
+                />
+              </label>
 
               <div class="wf-slider-row">
                 <div class="wf-slider-head">

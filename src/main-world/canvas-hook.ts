@@ -343,6 +343,103 @@
       return;
     }
 
+    if (type === 'JUMP_CHAPTER') {
+      try {
+        const targetUid = Number(payload?.chapterUid ?? 0);
+        const targetTitle = String(payload?.title || '').replace(/\s+/g, ' ').trim();
+        const state = (window as unknown as Record<string, any>).__INITIAL_STATE__;
+        const rawChapters: any[] = state?.reader?.chapterInfos || state?.chapterInfos || [];
+        const matchedChapterObj =
+          rawChapters.find((c: any) => targetUid > 0 && Number(c?.chapterUid ?? c?.uid) === targetUid) ||
+          rawChapters.find((c: any) => String(c?.title || '').replace(/\s+/g, ' ').trim() === targetTitle) ||
+          null;
+
+        const methodNames = [
+          'changeChapter',
+          'selectChapter',
+          'onSelectChapter',
+          'jumpToChapter',
+          'goToChapter',
+          'switchChapter',
+          'loadChapter',
+          'onChapterClick',
+          'handleChapterClick',
+        ];
+
+        const roots: any[] = [];
+        const probeEls = document.querySelectorAll('.readerCatalog, .readerControls, #routerView, #app');
+        probeEls.forEach((el: any) => {
+          if (el?.__vue__) roots.push(el.__vue__);
+          if (el?.__vueParentComponent) roots.push(el.__vueParentComponent);
+          if (el?.__vue_app__?._instance) roots.push(el.__vue_app__._instance);
+        });
+
+        const visited = new Set<any>();
+        const queue: any[] = [...roots];
+        let jumped = false;
+
+        while (queue.length > 0 && visited.size < 180 && !jumped) {
+          const inst = queue.shift();
+          if (!inst || typeof inst !== 'object' || visited.has(inst)) continue;
+          visited.add(inst);
+
+          const targets = [inst, inst.proxy, inst.setupState, inst.ctx, inst.$store].filter(Boolean);
+          for (const host of targets) {
+            for (const fnName of methodNames) {
+              const fn = host[fnName];
+              if (typeof fn === 'function') {
+                try {
+                  if (matchedChapterObj) {
+                    fn.call(host, matchedChapterObj);
+                  } else if (targetUid > 0) {
+                    fn.call(host, targetUid);
+                  } else {
+                    continue;
+                  }
+                  jumped = true;
+                  break;
+                } catch {
+                  // try next signature or instance
+                }
+              }
+            }
+            if (jumped) break;
+          }
+          if (jumped) break;
+
+          // Vue 2 children
+          if (Array.isArray(inst.$children)) {
+            for (const ch of inst.$children) queue.push(ch);
+          }
+          // Vue 3 subtree traversal
+          const st = inst.subTree;
+          if (st?.component) queue.push(st.component);
+          if (Array.isArray(st?.children)) {
+            for (const c of st.children) {
+              if (c?.component) queue.push(c.component);
+            }
+          }
+        }
+
+        window.postMessage(
+          { source: 'WEREAD_FLOW_MAIN', type: 'RPC_RESULT', requestId, ok: jumped },
+          '*'
+        );
+      } catch (err) {
+        window.postMessage(
+          {
+            source: 'WEREAD_FLOW_MAIN',
+            type: 'RPC_RESULT',
+            requestId,
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          },
+          '*'
+        );
+      }
+      return;
+    }
+
     if (type === 'FETCH_WEREAD_NOTES') {
       const meta = readBookMetaFromWindow();
       const bookId = payload?.bookId || meta.bookId;

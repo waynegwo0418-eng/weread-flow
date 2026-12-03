@@ -124,6 +124,16 @@
   background-size: 5px 5px, 5px 5px;
 }
 
+/* 本地精选无缝高清真纸纹背景层（1:1 锐利平铺，4K 宽屏绝不拉伸发糊） */
+.wf-real-paper-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-repeat: repeat;
+  background-position: top left;
+}
+
 /* 用户上传自定义纸纹背景图 + 清晰度护航薄纱 */
 .wf-custom-bg-layer {
   position: fixed;
@@ -313,6 +323,30 @@
   transform: scale(1.12);
 }
 
+.wf-swatch-sep {
+  width: 1px;
+  height: 13px;
+  background: var(--wf-border);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+/* 顶栏 5 套本地实拍无缝真纸纹快捷圆角方片 */
+.wf-paper-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  cursor: pointer;
+  padding: 0;
+  background-size: 36px 36px;
+  background-position: center;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.wf-paper-dot:hover {
+  transform: scale(1.14);
+}
+
 .wf-btn {
   display: inline-flex;
   align-items: center;
@@ -382,7 +416,7 @@
   position: relative;
   margin: 0 auto;
   font-family: var(--wf-body-font, "Kaiti SC", "KaiTi", serif);
-  line-height: 2.04;
+  line-height: var(--wf-line-height, 1.84);
   letter-spacing: 0.02em;
 }
 
@@ -553,10 +587,15 @@
 .wf-sentence {
   position: relative;
   border-radius: 8px;
-  padding: 7px 34px 7px 14px;
+  padding: 4px 34px 4px 14px;
   cursor: text;
   border-left: 2px solid transparent;
   transition: opacity 0.24s ease, background-color 0.24s ease, border-color 0.24s ease;
+}
+
+/* 原书换自然段轻呼吸留白（取代高大的 ··· 分隔块，紧凑自然不留黑洞） */
+.wf-new-para {
+  margin-top: 9px;
 }
 
 /* 编辑级重排：独立对话轻呼吸微标（与左边界齐整） */
@@ -578,12 +617,12 @@
    每一行对应人眼一次注视的完整意群，顺流而下、绝不劈词
    ============================================================ */
 .wf-cascade-unit {
-  line-height: 1.88;
-  padding: 5px 34px 5px 14px;
+  line-height: calc(var(--wf-line-height, 1.84) - 0.08);
+  padding: 3px 34px 3px 14px;
 }
 
 .wf-cascade-new-para {
-  margin-top: 24px;
+  margin-top: 12px;
 }
 
 .wf-breath-line {
@@ -852,7 +891,7 @@
 .wf-quote-seal {
   position: absolute;
   left: -13px;
-  top: 14px;
+  top: 10px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -872,7 +911,7 @@
 .wf-sentence-actions {
   position: absolute;
   right: 7px;
-  top: 9px;
+  top: 5px;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
@@ -978,6 +1017,9 @@
   inset: 0;
   z-index: 3;
   background-color: var(--wf-bg);
+  background-image: var(--wf-real-paper-bg, none);
+  background-repeat: repeat;
+  background-size: var(--wf-real-paper-size, 460px 460px);
   clip-path: inset(0 0 calc(100% - var(--wf-blind-pct, 0%)) 0);
   will-change: clip-path;
   pointer-events: none;
@@ -1026,6 +1068,36 @@
   font-size: 12px;
   color: var(--wf-muted);
   cursor: default;
+}
+
+/* 聚光灯 / 自由阅读「丝滑微漂流」极简浮动控制胶囊 */
+.wf-drift-hud {
+  position: fixed;
+  right: 22px;
+  bottom: 72px;
+  z-index: 42;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
+  color: var(--wf-text);
+  font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 11.5px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.14);
+  backdrop-filter: blur(12px);
+}
+
+.wf-zen-active .wf-drift-hud {
+  bottom: 22px;
+  opacity: 0.72;
+  transition: opacity 0.2s ease;
+}
+
+.wf-zen-active .wf-drift-hud:hover {
+  opacity: 1;
 }
 
 .wf-image-wrap {

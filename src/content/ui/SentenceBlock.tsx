@@ -20,6 +20,7 @@ interface SentenceBlockProps {
   showPopularHighlights: boolean;
   isSpotlightMode: boolean;
   isCascadeMode?: boolean;
+  isOriginalMode?: boolean;
   cascadeIndent?: boolean;
   isFirstInPage?: boolean;
   isQuoteSaved?: boolean;
@@ -248,6 +249,7 @@ function SentenceBlockInner({
   showPopularHighlights,
   isSpotlightMode,
   isCascadeMode = false,
+  isOriginalMode = false,
   cascadeIndent = true,
   isFirstInPage = false,
   isQuoteSaved = false,
@@ -290,7 +292,7 @@ function SentenceBlockInner({
   }
 
   const effectiveGap = isCascadeMode
-    ? Math.max(8, Math.round(sentenceGap * 0.62))
+    ? Math.max(4, Math.round(sentenceGap * 0.65))
     : sentenceGap;
 
   const style: Record<string, string | number> = {
@@ -309,6 +311,7 @@ function SentenceBlockInner({
   const extraClasses = [
     isCascadeMode ? 'wf-cascade-unit' : '',
     isCascadeMode && sentence.isNewParagraph && !isFirstInPage ? 'wf-cascade-new-para' : '',
+    !isCascadeMode && !isOriginalMode && sentence.isNewParagraph && !isFirstInPage ? 'wf-new-para' : '',
     !isCascadeMode && sentence.isDialogue ? 'wf-dialogue-unit' : '',
     isActive ? 'wf-is-active' : '',
     isHovered ? 'wf-is-hovered' : '',

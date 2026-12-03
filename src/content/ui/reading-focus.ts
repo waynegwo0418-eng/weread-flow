@@ -1,4 +1,21 @@
-import type { OpticalSettings, ProcessedSentence, ThemeId } from '../../shared/types';
+import type { OpticalSettings, ProcessedSentence, ReflowMode, ThemeId } from '../../shared/types';
+
+export const AUTO_READ_MIN_SPEED = 180;
+export const AUTO_READ_MAX_SPEED = 1000;
+
+export function clampAutoReadSpeed(speed: number): number {
+  const safe = Number.isFinite(speed) ? speed : 340;
+  return Math.round(Math.max(AUTO_READ_MIN_SPEED, Math.min(AUTO_READ_MAX_SPEED, safe)));
+}
+
+/**
+ * 自适应快捷调速步进（[ / ]）：低速精细 ±20，中速 ±40，高速 ±60，范围 180 ~ 1000 字/分
+ */
+export function stepAutoReadSpeed(current: number, direction: 1 | -1): number {
+  const cur = clampAutoReadSpeed(current);
+  const step = cur <= 320 ? 20 : cur <= 600 ? 40 : 60;
+  return clampAutoReadSpeed(cur + direction * step);
+}
 
 /**
  * #9：温润视线波纹（非对称柔光聚光灯透明度阶梯）
@@ -159,14 +176,14 @@ export function buildOpticalVeilStyle(
 }
 
 /**
- * 卷帘刷新自动阅读：根据当前静页的真实字数与用户语速，计算一页完整扫过的时长（毫秒）
- * 确保短对话页不拖沓、密集史料页不赶人。
+ * 卷帘刷新自动阅读：根据当前静页的真实字数与用户语速（180 ~ 1000 字/分），计算一页完整扫过的时长（毫秒）
+ * 确保短对话页不拖沓、密集史料页不赶人，高速档不被过高的最小时长锁死。
  */
 export function computeBlindPageDurationMs(
   pageTexts: string[],
   speedCharsPerMin: number
 ): number {
-  const safeSpeed = Math.max(180, Math.min(680, speedCharsPerMin || 340));
+  const safeSpeed = clampAutoReadSpeed(speedCharsPerMin || 340);
   let totalChars = 0;
   for (const t of pageTexts) {
     for (const ch of t) {
@@ -175,8 +192,37 @@ export function computeBlindPageDurationMs(
       else if (/[，、；：。！？…—]/.test(ch)) totalChars += 0.45;
     }
   }
-  const ms = (Math.max(20, totalChars) / safeSpeed) * 60_000 + 1800;
-  return Math.round(Math.max(5500, Math.min(80000, ms)));
+  const leadBufferMs = safeSpeed >= 700 ? 900 : safeSpeed >= 500 ? 1200 : 1600;
+  const ms = (Math.max(16, totalChars) / safeSpeed) * 60_000 + leadBufferMs;
+  return Math.round(Math.max(2600, Math.min(95000, ms)));
+}
+
+/**
+ * 聚光灯丝滑微漂流：根据语速（180 ~ 1000 字/分）、字号、行高、行宽与重排模式，
+ * 计算 60fps 亚像素平滑上浮的精准速度（像素/秒）。
+ */
+export function computeDriftPxPerSec(params: {
+  speedCharsPerMin: number;
+  fontSize: number;
+  lineHeight: number;
+  contentWidth: number;
+  reflowMode: ReflowMode;
+}): number {
+  const safeSpeed = clampAutoReadSpeed(params.speedCharsPerMin || 340);
+  const fontSize = Math.max(14, Math.min(28, params.fontSize || 19.5));
+  const lineHeight = Math.max(1.4, Math.min(2.3, params.lineHeight || 1.84));
+  const contentWidth = Math.max(460, Math.min(820, params.contentWidth || 620));
+
+  const charsPerLine =
+    params.reflowMode === 'cascade'
+      ? 16
+      : Math.max(18, Math.floor((contentWidth - 48) / (fontSize * 1.04)));
+  const linePx = fontSize * lineHeight;
+  const gapFactor = params.reflowMode === 'cascade' ? 1.16 : 1.1;
+
+  const linesPerSec = safeSpeed / 60 / charsPerLine;
+  const pxPerSec = linesPerSec * linePx * gapFactor;
+  return Math.round(Math.max(4, Math.min(88, pxPerSec)) * 10) / 10;
 }
 
 export interface SmartPageRange {

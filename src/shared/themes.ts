@@ -194,3 +194,143 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
 };
 
 export const THEME_ORDER: ThemeId[] = ['snow', 'ivory', 'parchment', 'bamboo', 'linen', 'ink'];
+
+export interface LocalPaperPreset {
+  id: string;
+  name: string;
+  desc: string;
+  baseTheme: ThemeId;
+  swatchBg: string;
+  swatchBorder: string;
+  tileSize: string;
+  paletteOverride?: Partial<ThemePalette>;
+}
+
+export interface ResolvedLocalPaper extends LocalPaperPreset {
+  url: string;
+}
+
+export const LOCAL_PAPER_PRESETS: LocalPaperPreset[] = [
+  {
+    id: 'warm-cotton',
+    name: '暖白棉宣',
+    desc: '实拍粗纹暖白水彩棉纸 + 深邃炭墨字，立体纸感最温润',
+    baseTheme: 'ivory',
+    swatchBg: '#F2F1ED',
+    swatchBorder: '#C9C4B8',
+    tileSize: '460px 460px',
+    paletteOverride: {
+      bg: '#F2F1ED',
+      chrome: 'rgba(242, 241, 237, 0.90)',
+      surface: '#F9F8F5',
+      text: '#181715',
+      muted: '#656058',
+    },
+  },
+  {
+    id: 'frost-gray',
+    name: '霜灰冷纸',
+    desc: '实拍清冷霜灰粗纹纸 + 锐利冷黑墨，久读冷静清澈',
+    baseTheme: 'linen',
+    swatchBg: '#E4E8EC',
+    swatchBorder: '#BAC2CB',
+    tileSize: '460px 460px',
+    paletteOverride: {
+      bg: '#E4E8EC',
+      chrome: 'rgba(228, 232, 236, 0.90)',
+      surface: '#F1F4F7',
+      text: '#14181F',
+      muted: '#58616D',
+      accent: '#204A69',
+      accentSoft: 'rgba(32, 74, 105, 0.10)',
+    },
+  },
+  {
+    id: 'fine-cream',
+    name: '微纹米白',
+    desc: '实拍细腻磨砂米白纸 + 高清浓墨，轻盈柔和极耐看',
+    baseTheme: 'snow',
+    swatchBg: '#F5F4F2',
+    swatchBorder: '#D2CFC8',
+    tileSize: '440px 440px',
+    paletteOverride: {
+      bg: '#F5F4F2',
+      chrome: 'rgba(245, 244, 242, 0.91)',
+      surface: '#FCFBF9',
+      text: '#171716',
+      muted: '#65625B',
+    },
+  },
+  {
+    id: 'obsidian-coarse',
+    name: '玄墨粗纸',
+    desc: '实拍哑光炭黑压纹粗纸 + 柔和象牙白字，深夜护眼高级质感',
+    baseTheme: 'ink',
+    swatchBg: '#202021',
+    swatchBorder: '#525357',
+    tileSize: '460px 460px',
+    paletteOverride: {
+      bg: '#1E1F21',
+      chrome: 'rgba(28, 29, 31, 0.90)',
+      surface: '#27282B',
+      text: '#EAE7DF',
+      muted: '#9B978F',
+    },
+  },
+  {
+    id: 'indigo-night',
+    name: '靛蓝夜纸',
+    desc: '实拍深海藏青夜读粗纹纸 + 星辉柔白字，静谧深邃不发黑',
+    baseTheme: 'ink',
+    swatchBg: '#1C2434',
+    swatchBorder: '#475A7B',
+    tileSize: '460px 460px',
+    paletteOverride: {
+      bg: '#182133',
+      chrome: 'rgba(22, 31, 48, 0.90)',
+      surface: '#212D44',
+      border: 'rgba(186, 208, 245, 0.12)',
+      activeBg: 'rgba(186, 208, 245, 0.11)',
+      text: '#E4EBF5',
+      muted: '#94A3BC',
+      accent: '#82B4E6',
+      accentSoft: 'rgba(130, 180, 230, 0.14)',
+      spotlightBg: 'rgba(130, 180, 230, 0.09)',
+      spotlightBar: '#7BA9DA',
+      marginNoteText: '#9FB0CC',
+      marginNoteLine: 'rgba(123, 169, 218, 0.44)',
+      glossaryUnderline: 'rgba(130, 180, 230, 0.52)',
+    },
+  },
+];
+
+export function getAvailableLocalPapers(): ResolvedLocalPaper[] {
+  const fileMap =
+    typeof __LOCAL_PAPER_FILES__ !== 'undefined' && __LOCAL_PAPER_FILES__
+      ? __LOCAL_PAPER_FILES__
+      : {};
+  const out: ResolvedLocalPaper[] = [];
+  for (const preset of LOCAL_PAPER_PRESETS) {
+    const relPath = fileMap[preset.id];
+    if (!relPath) continue;
+    let url = relPath;
+    try {
+      if (typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
+        url = chrome.runtime.getURL(relPath);
+      }
+    } catch {
+      // ignore in tests
+    }
+    out.push({ ...preset, url });
+  }
+  return out;
+}
+
+export function resolveActiveTheme(themeId: ThemeId, localPaperId?: string): ThemePalette {
+  const base = THEMES[themeId] ?? THEMES.ivory;
+  if (!localPaperId) return base;
+  const preset = LOCAL_PAPER_PRESETS.find((p) => p.id === localPaperId);
+  if (!preset) return base;
+  const matchedBase = THEMES[preset.baseTheme] ?? base;
+  return preset.paletteOverride ? { ...matchedBase, ...preset.paletteOverride } : matchedBase;
+}

@@ -11,7 +11,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Manifest-V3-244E61?style=flat-square" alt="Manifest V3" />
-  <img src="https://img.shields.io/badge/Version-5.1.0-966C36?style=flat-square" alt="Version 5.1.0" />
+  <img src="https://img.shields.io/badge/Version-5.2.0-966C36?style=flat-square" alt="Version 5.2.0" />
   <img src="https://img.shields.io/badge/Stack-Preact%20%2B%20TypeScript%20%2B%20esbuild-3A6B7C?style=flat-square" alt="Tech Stack" />
   <img src="https://img.shields.io/badge/License-MIT-6F6A61?style=flat-square" alt="MIT License" />
 </p>
@@ -127,8 +127,8 @@ npm run build
 | :--- | :--- |
 | `Alt + R` | 开启 / 退出阅息沉浸阅读浮层 |
 | `F` | 一键进入 / 退出 **真·全屏纯净阅读**（吞掉标签栏与全部工具栏） |
-| `P` | 开启 / 退出 **卷帘静止自动阅读**（60fps 光线无声刷新下一页，点页面或按空格暂停） |
-| `[` / `]` | 卷帘阅读中实时调慢 / 调快语速（`180~680 字/分`） |
+| `P` | **自动阅读**：聚光灯/自由模式下开启 **60fps 丝滑微漂流**；静态分页下开启 **卷帘静止阅读**（空格暂停） |
+| `[` / `]` | 自动阅读中实时调慢 / 调快语速（`180~1000 字/分`） |
 | `S` / `双击句子` | **0.2 秒朱砂圈点收藏金句**（再次按下取消，自动归入「金句笺」） |
 | `滚轮 / 触控板` | 柔光聚光灯下自动追焦屏幕上 1/3 黄金线 |
 | `Space` / `↓` / `J` | 推进至下一句并平稳托举到黄金视线带（静态分页模式下为下一页） |

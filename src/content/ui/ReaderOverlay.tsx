@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { THEME_ORDER, THEMES } from '../../shared/themes';
+import {
+  getAvailableLocalPapers,
+  resolveActiveTheme,
+  THEME_ORDER,
+  THEMES,
+} from '../../shared/themes';
 import {
   loadBookQuotes,
   loadSentenceProgress,
@@ -55,10 +60,13 @@ import { NotesDrawer } from './NotesDrawer';
 import {
   buildOpticalVeilStyle,
   buildSmartPages,
+  clampAutoReadSpeed,
+  computeDriftPxPerSec,
   computeGoldenBandScrollDelta,
   findPageForSentence,
   findSentenceAtGoldenLine,
   getWarmRippleOpacity,
+  stepAutoReadSpeed,
 } from './reading-focus';
 import { RollingBlindStage } from './RollingBlindStage';
 import { renderCleanSentenceSpans, SentenceBlock } from './SentenceBlock';
@@ -119,7 +127,18 @@ export function ReaderOverlay({
   onNavigate,
   onClose,
 }: ReaderOverlayProps) {
-  const theme = THEMES[settings.theme];
+  const availableLocalPapers = useMemo(() => getAvailableLocalPapers(), []);
+  const activeLocalPaper = useMemo(
+    () =>
+      !settings.customBgEnabled && settings.localPaperId
+        ? availableLocalPapers.find((p) => p.id === settings.localPaperId) ?? null
+        : null,
+    [availableLocalPapers, settings.localPaperId, settings.customBgEnabled]
+  );
+  const theme = useMemo(
+    () => resolveActiveTheme(settings.theme, activeLocalPaper?.id),
+    [settings.theme, activeLocalPaper?.id]
+  );
   const [activeIdx, setActiveIdx] = useState(0);
   const [pageIdx, setPageIdx] = useState(0);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -145,6 +164,10 @@ export function ReaderOverlay({
   const [speaking, setSpeaking] = useState(false);
   const [blindActive, setBlindActive] = useState(false);
   const [blindPaused, setBlindPaused] = useState(false);
+  const [driftActive, setDriftActive] = useState(false);
+  const [driftPaused, setDriftPaused] = useState(false);
+  const driftFracRef = useRef<number>(0);
+  const driftEndTimerRef = useRef<number | null>(null);
   const [savedQuotes, setSavedQuotes] = useState<SavedQuote[]>([]);
   const [customBg, setCustomBg] = useState<CustomBgRecord | null>(null);
   const [importedFonts, setImportedFonts] = useState<ImportedFontRecord[]>([]);
@@ -272,8 +295,54 @@ export function ReaderOverlay({
     );
   };
 
-  const toggleRollingBlind = () => {
+  const isScrollableReadingMode =
+    settings.readingMode === 'spotlight' || settings.readingMode === 'free';
+
+  const adjustAutoReadSpeed = (direction: 1 | -1) => {
+    const nextSpd = stepAutoReadSpeed(settings.rollingBlindSpeed, direction);
+    const label = blindActive ? '卷帘刷新' : driftActive ? '聚光灯漂流' : '自动阅读';
+    applySettings(
+      { ...settings, rollingBlindSpeed: nextSpd },
+      `${label}语速已调至 ${nextSpd} 字/分${direction > 0 ? '（稍快）' : '（稍慢）'}`
+    );
+  };
+
+  const toggleAutoRead = () => {
     if (totalCount === 0) return;
+
+    // 聚光灯 / 自由阅读模式 -> 启用「丝滑微漂流 + 黄金线自动点亮」
+    if (isScrollableReadingMode) {
+      if (blindActive) {
+        setBlindActive(false);
+        setBlindPaused(false);
+      }
+      if (driftActive) {
+        setDriftActive(false);
+        setDriftPaused(false);
+        showExplainToast('已退出聚光灯自动漂流阅读', 1800);
+      } else {
+        stopSpeech();
+        setDriftActive(true);
+        setDriftPaused(false);
+        driftFracRef.current = 0;
+        if (settings.zenMode) {
+          setZenPeekTop(false);
+          setZenPeekBottom(false);
+        }
+        const safeSpd = clampAutoReadSpeed(settings.rollingBlindSpeed);
+        showExplainToast(
+          `已开启「聚光灯丝滑微漂流」（${safeSpd} 字/分）：平滑上浮并自动点亮黄金视线句 · 空格暂停 · 划滚轮接管 · [ / ] 调速`,
+          3200
+        );
+      }
+      return;
+    }
+
+    // 静态分页 / 三句专注窗 -> 启用「卷帘静止自动阅读」
+    if (driftActive) {
+      setDriftActive(false);
+      setDriftPaused(false);
+    }
     if (blindActive) {
       setBlindActive(false);
       setBlindPaused(false);
@@ -287,12 +356,49 @@ export function ReaderOverlay({
         setZenPeekTop(false);
         setZenPeekBottom(false);
       }
+      const safeSpd = clampAutoReadSpeed(settings.rollingBlindSpeed);
       showExplainToast(
-        `已开启「卷帘静止自动阅读」（${settings.rollingBlindSpeed} 字/分）：画面静止不滚动，点页面或按空格暂停，[ / ] 调速`,
+        `已开启「卷帘静止自动阅读」（${safeSpd} 字/分）：画面静止不滚动，点页面或按空格暂停，[ / ] 调速`,
         3200
       );
     }
   };
+
+  // 切换阅读模式时自动退出不兼容的自动阅读状态
+  useEffect(() => {
+    if (!isScrollableReadingMode && driftActive) {
+      setDriftActive(false);
+      setDriftPaused(false);
+    }
+    if (isScrollableReadingMode && blindActive) {
+      setBlindActive(false);
+      setBlindPaused(false);
+    }
+  }, [isScrollableReadingMode, driftActive, blindActive]);
+
+  // 聚光灯 / 自由模式：60fps 亚像素平滑微漂流引擎 + 黄金视线带自动点亮
+  const driftSuspended = Boolean(
+    drawerOpen || catalogOpen || notesOpen || selectionMenu || thoughtDraft || chapterSwitching
+  );
+  const driftPxPerSec = useMemo(
+    () =>
+      computeDriftPxPerSec({
+        speedCharsPerMin: settings.rollingBlindSpeed,
+        fontSize: settings.fontSize,
+        lineHeight: settings.lineHeight || 1.84,
+        contentWidth: settings.contentWidth,
+        reflowMode: settings.reflowMode,
+      }),
+    [
+      settings.rollingBlindSpeed,
+      settings.fontSize,
+      settings.lineHeight,
+      settings.contentWidth,
+      settings.reflowMode,
+    ]
+  );
+  const driftPxPerSecRef = useRef(driftPxPerSec);
+  driftPxPerSecRef.current = driftPxPerSec;
 
   useEffect(() => {
     loadAndRegisterImportedFonts().then(setImportedFonts);
@@ -412,6 +518,104 @@ export function ReaderOverlay({
 
   const totalCount = sentences.length;
   baseSentencesLenRef.current = baseSentences.length;
+
+  useEffect(() => {
+    if (driftEndTimerRef.current !== null) {
+      window.clearTimeout(driftEndTimerRef.current);
+      driftEndTimerRef.current = null;
+    }
+    if (!driftActive || driftPaused || driftSuspended || !isScrollableReadingMode || totalCount === 0) {
+      return;
+    }
+
+    let rafId = 0;
+    let lastTs: number | null = null;
+    let lastFocusSync = 0;
+    let reachedBottom = false;
+
+    const tick = (ts: number) => {
+      const root = scrollRef.current;
+      if (!root) return;
+
+      if (lastTs === null) {
+        lastTs = ts;
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+
+      const dt = Math.min(0.1, Math.max(0, (ts - lastTs) / 1000));
+      lastTs = ts;
+
+      const maxScroll = Math.max(0, root.scrollHeight - root.clientHeight);
+      if (root.scrollTop >= maxScroll - 4) {
+        if (!reachedBottom) {
+          reachedBottom = true;
+          if (settings.autoScrollNextChapter) {
+            driftEndTimerRef.current = window.setTimeout(() => {
+              driftEndTimerRef.current = null;
+              triggerChapterNavigate('next');
+            }, 1300);
+          } else {
+            setDriftPaused(true);
+            showExplainToast('已漂流至本章末尾（可按 → 翻入下一章）', 2200);
+          }
+        }
+        return;
+      }
+
+      driftFracRef.current += driftPxPerSecRef.current * dt;
+      const stepPx = Math.floor(driftFracRef.current);
+      if (stepPx >= 1) {
+        driftFracRef.current -= stepPx;
+        programmaticScrollUntilRef.current = performance.now() + 90;
+        root.scrollTop = Math.min(maxScroll, root.scrollTop + stepPx);
+      }
+
+      // 每 ~120ms 柔和更新一次黄金上 1/3 视线带当前亮起句（零生硬跳动）
+      if (settings.readingMode === 'spotlight' && ts - lastFocusSync >= 120) {
+        lastFocusSync = ts;
+        const rootRect = root.getBoundingClientRect();
+        const nodes = root.querySelectorAll<HTMLElement>('[data-wf-idx]');
+        const items: Array<{ idx: number; top: number; bottom: number }> = [];
+        for (const el of nodes) {
+          const r = el.getBoundingClientRect();
+          if (r.bottom < rootRect.top - 80 || r.top > rootRect.bottom + 80) continue;
+          const idx = Number(el.dataset.wfIdx);
+          if (!Number.isNaN(idx)) items.push({ idx, top: r.top, bottom: r.bottom });
+        }
+        const targetIdx = findSentenceAtGoldenLine({
+          viewportTop: rootRect.top,
+          viewportHeight: rootRect.height,
+          scrollTop: root.scrollTop,
+          currentIdx: activeIdxRef.current,
+          items,
+        });
+        if (targetIdx !== null && targetIdx !== activeIdxRef.current) {
+          setActiveIdx(targetIdx);
+        }
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      if (driftEndTimerRef.current !== null) {
+        window.clearTimeout(driftEndTimerRef.current);
+        driftEndTimerRef.current = null;
+      }
+    };
+  }, [
+    driftActive,
+    driftPaused,
+    driftSuspended,
+    isScrollableReadingMode,
+    totalCount,
+    chapter.chapterKey,
+    settings.readingMode,
+    settings.autoScrollNextChapter,
+  ]);
   const smartPages = useMemo(
     () => buildSmartPages(sentences, settings.pagedSize),
     [sentences, settings.pagedSize]
@@ -1021,7 +1225,11 @@ export function ReaderOverlay({
         else if (drawerOpen) setDrawerOpen(false);
         else if (catalogOpen) setCatalogOpen(false);
         else if (notesOpen) setNotesOpen(false);
-        else if (blindActive) {
+        else if (driftActive) {
+          setDriftActive(false);
+          setDriftPaused(false);
+          showExplainToast('已退出聚光灯自动漂流阅读', 1800);
+        } else if (blindActive) {
           setBlindActive(false);
           setBlindPaused(false);
           showExplainToast('已退出卷帘静止阅读', 1800);
@@ -1039,12 +1247,31 @@ export function ReaderOverlay({
         return;
       }
 
-      // 快捷键 P：一键开启 / 退出静读天下式「卷帘刷新」自动阅读
+      // 快捷键 P：聚光灯/自由模式下启停「丝滑微漂流」，分页模式下启停「卷帘静止自动阅读」
       if ((e.key === 'p' || e.key === 'P') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         e.stopPropagation();
-        toggleRollingBlind();
+        toggleAutoRead();
         return;
+      }
+
+      // 聚光灯丝滑微漂流专属快捷键：空格暂停/继续，[ / ] 调速（180 ~ 1000 字/分）
+      if (driftActive) {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          e.stopPropagation();
+          setDriftPaused((p) => {
+            showExplainToast(!p ? '自动漂流已暂停（按空格继续）' : '自动漂流继续运行', 1500);
+            return !p;
+          });
+          return;
+        }
+        if ((e.key === '[' || e.key === ']') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          adjustAutoReadSpeed(e.key === ']' ? 1 : -1);
+          return;
+        }
       }
 
       // 卷帘刷新模式下专属快捷键：空格暂停/继续，[ / ] 调速，← / → 翻页
@@ -1061,11 +1288,7 @@ export function ReaderOverlay({
         if ((e.key === '[' || e.key === ']') && !e.ctrlKey && !e.metaKey && !e.altKey) {
           e.preventDefault();
           e.stopPropagation();
-          const nextSpd = Math.max(180, Math.min(680, settings.rollingBlindSpeed + (e.key === ']' ? 40 : -40)));
-          applySettings(
-            { ...settings, rollingBlindSpeed: nextSpd },
-            `卷帘刷新语速已调至 ${nextSpd} 字/分${e.key === ']' ? '（稍快）' : '（稍慢）'}`
-          );
+          adjustAutoReadSpeed(e.key === ']' ? 1 : -1);
           return;
         }
         if (e.key === 'ArrowRight') {
@@ -1265,10 +1488,11 @@ export function ReaderOverlay({
   // #4 动态检测右侧留白是否足以完整放下 220px 书边眉批（28px 间距 + 220px 宽 + 16px 边距 = 264px）
   const hasWideMarginSpace = (viewportWidth - settings.contentWidth) / 2 >= 264;
   const usingCustomBg = Boolean(settings.customBgEnabled && customBg?.dataUrl);
+  const usingLocalPaper = Boolean(activeLocalPaper && !usingCustomBg);
 
   const overlayClasses = [
     'wf-overlay',
-    settings.paperTexture && !usingCustomBg ? `wf-paper-texture wf-paper-${theme.pattern}` : '',
+    settings.paperTexture && !usingCustomBg && !usingLocalPaper ? `wf-paper-texture wf-paper-${theme.pattern}` : '',
     settings.zenMode ? 'wf-zen-active' : '',
     zenPeekTop ? 'wf-zen-peek-top' : '',
     zenPeekBottom ? 'wf-zen-peek-bottom' : '',
@@ -1284,6 +1508,9 @@ export function ReaderOverlay({
         backgroundColor: theme.bg,
         color: theme.text,
         ['--wf-bg' as string]: theme.bg,
+        ['--wf-line-height' as string]: String(settings.lineHeight || 1.84),
+        ['--wf-real-paper-bg' as string]: usingLocalPaper && activeLocalPaper ? `url("${activeLocalPaper.url}")` : 'none',
+        ['--wf-real-paper-size' as string]: activeLocalPaper?.tileSize ?? '460px 460px',
         ['--wf-body-font' as string]: resolvedFont,
         ['--wf-surface' as string]: theme.surface,
         ['--wf-border' as string]: theme.border,
@@ -1303,6 +1530,19 @@ export function ReaderOverlay({
           theme.isDark ? 'rgba(220, 127, 107, 0.22)' : 'rgba(181, 69, 52, 0.16)',
       }}
     >
+      {/* 本地精选无缝高清真纸纹层（4K 锐利平铺，零拉伸） */}
+      {usingLocalPaper && activeLocalPaper ? (
+        <div
+          key="wf-real-paper-layer"
+          class="wf-real-paper-layer"
+          style={{
+            backgroundImage: `url("${activeLocalPaper.url}")`,
+            backgroundSize: activeLocalPaper.tileSize,
+          }}
+          aria-hidden="true"
+        />
+      ) : null}
+
       {/* 自定义纸纹背景图 + 清晰度护航薄纱 */}
       {usingCustomBg && customBg?.dataUrl ? (
         <div
@@ -1397,15 +1637,16 @@ export function ReaderOverlay({
           </div>
         </div>
 
-        {/* 右侧：6 套高清晰纸纹色圆点 + 笔记 + 刷新 + 全屏 + 设置 */}
+        {/* 右侧：6 套纸色圆点 + 5 套实拍真纸纹方片 + 笔记 + 刷新 + 全屏 + 设置 */}
         <div class="wf-header-right">
-          <div class="wf-swatch-group" title="切换真实纸纹主题">
+          <div class="wf-swatch-group" title="切换阅读纸色与精选真纸纹">
             {THEME_ORDER.map((tid) => {
               const t = THEMES[tid];
-              const active = settings.theme === tid && !usingCustomBg;
+              const active = settings.theme === tid && !usingCustomBg && !usingLocalPaper;
               return (
                 <button
                   key={tid}
+                  type="button"
                   class="wf-swatch-dot"
                   style={{
                     backgroundColor: t.swatchBg,
@@ -1415,8 +1656,39 @@ export function ReaderOverlay({
                   title={`${t.name}：${t.desc}`}
                   onClick={() =>
                     applySettings(
-                      { ...settings, theme: tid, customBgEnabled: false },
+                      { ...settings, theme: tid, localPaperId: '', customBgEnabled: false },
                       `已切至「${t.name}」：${t.desc}`
+                    )
+                  }
+                />
+              );
+            })}
+
+            {availableLocalPapers.length > 0 ? <span class="wf-swatch-sep" aria-hidden="true" /> : null}
+
+            {availableLocalPapers.map((paper) => {
+              const active = usingLocalPaper && activeLocalPaper?.id === paper.id;
+              return (
+                <button
+                  key={paper.id}
+                  type="button"
+                  class="wf-paper-dot"
+                  style={{
+                    backgroundColor: paper.swatchBg,
+                    backgroundImage: `url("${paper.url}")`,
+                    border: `1px solid ${paper.swatchBorder}`,
+                    boxShadow: active ? `0 0 0 2px ${theme.bg}, 0 0 0 3.5px ${theme.accent}` : 'none',
+                  }}
+                  title={`真纸 · ${paper.name}：${paper.desc}`}
+                  onClick={() =>
+                    applySettings(
+                      {
+                        ...settings,
+                        theme: paper.baseTheme,
+                        localPaperId: paper.id,
+                        customBgEnabled: false,
+                      },
+                      `已切至真纸「${paper.name}」：${paper.desc}`
                     )
                   }
                 />
@@ -1634,6 +1906,27 @@ export function ReaderOverlay({
         class="wf-scroll-area"
         ref={scrollRef}
         onMouseUp={handleContentMouseUp}
+        onWheel={() => {
+          if (driftActive && !driftPaused) {
+            setDriftPaused(true);
+            showExplainToast('检测到手动滚动，自动漂流已暂停（按空格继续）', 1800);
+          }
+        }}
+        onTouchStart={() => {
+          if (driftActive && !driftPaused) {
+            setDriftPaused(true);
+            showExplainToast('检测到手动滑动，自动漂流已暂停（点继续恢复）', 1800);
+          }
+        }}
+        onClick={(e) => {
+          // 聚光灯自动漂流时点击书页留白处一键暂停/继续，点击句子本身不干扰选句
+          if (driftActive && e.target === e.currentTarget) {
+            setDriftPaused((p) => {
+              showExplainToast(!p ? '自动漂流已暂停（点击留白或按空格继续）' : '自动漂流继续运行', 1500);
+              return !p;
+            });
+          }
+        }}
         onScroll={() => {
           if (selectionMenu) setSelectionMenu(null);
 
@@ -1738,13 +2031,7 @@ export function ReaderOverlay({
                 return !p;
               })
             }
-            onChangeSpeed={(delta) => {
-              const nextSpd = Math.max(180, Math.min(680, settings.rollingBlindSpeed + delta));
-              applySettings(
-                { ...settings, rollingBlindSpeed: nextSpd },
-                `卷帘刷新语速已调至 ${nextSpd} 字/分`
-              );
-            }}
+            onChangeSpeed={(dir) => adjustAutoReadSpeed(dir)}
             onToggleQuote={handleToggleQuoteCb}
             onOpenNotes={handleOpenNotesDrawer}
             onRequestExplain={handleRequestExplainCb}
@@ -1908,15 +2195,6 @@ export function ReaderOverlay({
                   const isCascade = settings.reflowMode === 'cascade';
                   return (
                     <div key={`${chapter.chapterKey}-${s.id}`}>
-                      {localIdx > 0 &&
-                        s.isNewParagraph &&
-                        !isCascade &&
-                        settings.reflowMode !== 'original' &&
-                        s.type === 'sentence' && (
-                          <div class="wf-para-divider" style={{ color: theme.muted }} aria-hidden="true">
-                            · · ·
-                          </div>
-                        )}
                       <SentenceBlock
                         sentence={s}
                         index={globalIdx}
@@ -1929,6 +2207,7 @@ export function ReaderOverlay({
                         showPopularHighlights={settings.showPopularHighlights}
                         isSpotlightMode={false}
                         isCascadeMode={isCascade}
+                        isOriginalMode={settings.reflowMode === 'original'}
                         cascadeIndent={settings.cascadeIndent}
                         isFirstInPage={localIdx === 0}
                         isQuoteSaved={savedQuoteTextSet.has(s.text)}
@@ -2007,15 +2286,6 @@ export function ReaderOverlay({
               const isCascade = settings.reflowMode === 'cascade';
               return (
                 <div key={`${chapter.chapterKey}-${s.id}`}>
-                  {idx > 0 &&
-                    s.isNewParagraph &&
-                    !isCascade &&
-                    settings.reflowMode !== 'original' &&
-                    s.type === 'sentence' && (
-                      <div class="wf-para-divider" style={{ color: theme.muted }} aria-hidden="true">
-                        · · ·
-                      </div>
-                    )}
                   <SentenceBlock
                     sentence={s}
                     index={idx}
@@ -2030,6 +2300,7 @@ export function ReaderOverlay({
                     showPopularHighlights={settings.showPopularHighlights}
                     isSpotlightMode={settings.readingMode === 'spotlight'}
                     isCascadeMode={isCascade}
+                    isOriginalMode={settings.reflowMode === 'original'}
                     cascadeIndent={settings.cascadeIndent}
                     isFirstInPage={idx === 0}
                     isQuoteSaved={savedQuoteTextSet.has(s.text)}
@@ -2071,6 +2342,67 @@ export function ReaderOverlay({
           </div>
         )}
       </div>
+
+      {/* 聚光灯 / 自由阅读「丝滑微漂流」极简调速浮标 */}
+      {driftActive && isScrollableReadingMode ? (
+        <div key="wf-drift-hud" class="wf-drift-hud">
+          <span style={{ color: theme.accent, fontWeight: 600 }}>
+            {driftPaused ? '已暂停' : '丝滑漂流中'}
+          </span>
+          <span style={{ fontVariantNumeric: 'tabular-nums', color: theme.muted }}>
+            {clampAutoReadSpeed(settings.rollingBlindSpeed)} 字/分
+          </span>
+          <button
+            type="button"
+            class="wf-btn"
+            style={{ borderColor: theme.border, padding: '2px 7px' }}
+            title="减慢速度 ([)"
+            onClick={() => adjustAutoReadSpeed(-1)}
+          >
+            慢
+          </button>
+          <button
+            type="button"
+            class="wf-btn"
+            style={{ borderColor: theme.border, padding: '2px 7px' }}
+            title="加快速度 (])"
+            onClick={() => adjustAutoReadSpeed(1)}
+          >
+            快
+          </button>
+          <button
+            type="button"
+            class="wf-btn"
+            style={{
+              borderColor: theme.accent,
+              backgroundColor: theme.activeBg,
+              color: theme.accent,
+              padding: '2px 8px',
+              fontWeight: 600,
+            }}
+            onClick={() =>
+              setDriftPaused((p) => {
+                showExplainToast(!p ? '自动漂流已暂停' : '自动漂流继续运行', 1400);
+                return !p;
+              })
+            }
+          >
+            {driftPaused ? '继续' : '暂停'}
+          </button>
+          <button
+            type="button"
+            class="wf-btn"
+            style={{ borderColor: theme.border, padding: '2px 7px', color: theme.muted }}
+            onClick={() => {
+              setDriftActive(false);
+              setDriftPaused(false);
+              showExplainToast('已退出自动漂流阅读', 1600);
+            }}
+          >
+            退出
+          </button>
+        </div>
+      ) : null}
 
       {/* 极简底部胶囊条（每个按钮点击均给出清晰说明） */}
       <div
@@ -2192,15 +2524,27 @@ export function ReaderOverlay({
         <button
           class="wf-btn"
           style={{
-            color: blindActive ? theme.accent : theme.text,
-            backgroundColor: blindActive ? theme.activeBg : 'transparent',
-            fontWeight: blindActive ? 600 : 500,
+            color: blindActive || driftActive ? theme.accent : theme.text,
+            backgroundColor: blindActive || driftActive ? theme.activeBg : 'transparent',
+            fontWeight: blindActive || driftActive ? 600 : 500,
           }}
-          title="卷帘静止自动阅读（快捷键 P）：画面静止不滚动，柔和光线匀速扫过并刷新下一页"
-          onClick={toggleRollingBlind}
+          title={
+            isScrollableReadingMode
+              ? '聚光灯丝滑微漂流自动阅读（快捷键 P）：60fps 平滑上浮并自动点亮黄金视线句，空格暂停，[ / ] 调速'
+              : '卷帘静止自动阅读（快捷键 P）：画面静止不滚动，柔和光线匀速扫过并刷新下一页'
+          }
+          onClick={toggleAutoRead}
         >
           <IconBlind size={13} />
-          <span>{blindActive ? '退出卷帘' : '卷帘阅读'}</span>
+          <span>
+            {isScrollableReadingMode
+              ? driftActive
+                ? '退出漂流'
+                : '自动阅读'
+              : blindActive
+                ? '退出卷帘'
+                : '卷帘阅读'}
+          </span>
         </button>
 
         <button

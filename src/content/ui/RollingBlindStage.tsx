@@ -29,7 +29,7 @@ interface RollingBlindStageProps {
   navNextLabel: string;
   onPageAdvance: (nextPageIdx: number) => void;
   onTogglePause: () => void;
-  onChangeSpeed: (delta: number) => void;
+  onChangeSpeed: (direction: 1 | -1) => void;
   onToggleQuote: (idx: number) => void;
   onOpenNotes: () => void;
   onRequestExplain: (idx: number) => void;
@@ -164,15 +164,6 @@ export function RollingBlindStage({
       const globalIdx = baseOffset + localIdx;
       return (
         <div key={`${chapterKey}-${baseOffset}-${s.id}`}>
-          {localIdx > 0 &&
-            s.isNewParagraph &&
-            !isCascade &&
-            reflowMode !== 'original' &&
-            s.type === 'sentence' && (
-              <div class="wf-para-divider" style={{ color: theme.muted }} aria-hidden="true">
-                · · ·
-              </div>
-            )}
           <SentenceBlock
             sentence={s}
             index={globalIdx}
@@ -184,6 +175,7 @@ export function RollingBlindStage({
             showPopularHighlights={showPopularHighlights}
             isSpotlightMode={false}
             isCascadeMode={isCascade}
+            isOriginalMode={reflowMode === 'original'}
             cascadeIndent={cascadeIndent}
             isFirstInPage={localIdx === 0}
             isQuoteSaved={savedQuoteTextSet.has(s.text)}
@@ -221,18 +213,20 @@ export function RollingBlindStage({
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
             <button
+              type="button"
               class="wf-btn"
               style={{ borderColor: theme.border, padding: '2px 7px' }}
               title="减慢卷帘速度 ([)"
-              onClick={() => onChangeSpeed(-40)}
+              onClick={() => onChangeSpeed(-1)}
             >
               慢
             </button>
             <button
+              type="button"
               class="wf-btn"
               style={{ borderColor: theme.border, padding: '2px 7px' }}
               title="加快卷帘速度 (])"
-              onClick={() => onChangeSpeed(40)}
+              onClick={() => onChangeSpeed(1)}
             >
               快
             </button>
